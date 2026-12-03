@@ -29,6 +29,7 @@
     "db:up": "docker compose --env-file .env.db -f infra/local/compose.yaml up -d --wait",
     "db:down": "docker compose --env-file .env.db -f infra/local/compose.yaml down",
     "db:check": "npm run build --workspace @stichbill/api && node --env-file-if-exists=.env apps/api/dist/database/check.js",
+    "db:check:supabase-test": "npm run build --workspace @stichbill/api && node apps/api/dist/database/supabase-test-preflight.js",
     "db:migrate": "npm run build --workspace @stichbill/api && node --env-file=.env --env-file=.env.db apps/api/dist/database/migrate.js",
     "setup:env": "node scripts/setup-env.mjs",
     "ci:check": "node scripts/check-ci.mjs",
