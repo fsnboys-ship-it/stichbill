@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 
 type Kind = 'opening' | 'adjustment' | 'count';
 type StockRecord = { kind: Kind; reason: string; quantity: number; delta: number; version: number; at: string };
-type Snapshot = { quantity: number; version: number; canEdit: boolean; history: StockRecord[] };
+type Snapshot = { quantity: number; version: number; canEdit: boolean; reorderLevel: number | null; reorderVersion: number; lowStock: boolean; history: StockRecord[] };
 type Command = { requestId: string; kind: Kind; amount: number; expectedVersion: number; reason: string };
 const max = 2_147_483_647;
 const names: Record<Kind, string> = { opening: 'Opening stock', adjustment: 'Adjustment', count: 'Physical count' };
@@ -46,6 +46,32 @@ export function StockPanel({ url, csrf, sku }: { url: string; csrf: string; sku:
     } finally { setBusy(false); }
   }
 
+  async function saveReorder(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!data?.canEdit || busy || loading || pending) return;
+    const form = new FormData(event.currentTarget);
+    const raw = String(form.get('reorder-level') ?? '').trim(), value = raw === '' ? null : Number(raw);
+    if (value !== null && (!/^[0-9]+$/.test(raw) || !Number.isInteger(value) || value > max)) {
+      setError('Enter a whole number from zero, or leave it blank to clear the level.'); return;
+    }
+    const endpoint = new URL(url, window.location.origin);
+    endpoint.pathname += '/reorder-level';
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const response = await fetch(endpoint, { method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+        body: JSON.stringify({ level: value, expectedVersion: data.reorderVersion }) });
+      if (!response.ok) {
+        const result = await response.json() as { message?: string };
+        throw new Error(result.message ?? 'Reorder level wasn’t saved.');
+      }
+      setData(await response.json() as Snapshot);
+      setNotice('Reorder level saved.');
+    } catch (failure: unknown) {
+      setError(failure instanceof Error ? failure.message : 'Could not save reorder level.');
+    } finally { setBusy(false); }
+  }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!data?.canEdit || !kind || busy || loading || pending) return;
@@ -64,7 +90,21 @@ export function StockPanel({ url, csrf, sku }: { url: string; csrf: string; sku:
     {notice && <p className="cat-success" role="status">{notice}</p>}
     {pending ? <button className="cat-secondary" type="button" disabled={busy} onClick={() => void send(pending)}>Retry same save</button>
       : <button className="cat-secondary" type="button" disabled={busy || loading} onClick={reload}>Reload stock</button>}
-    {data && !loading && <p>On hand: <strong>{data.quantity}</strong></p>}
+    {data && !loading && <>
+      <p>On hand: <strong>{data.quantity}</strong></p>
+      {data.lowStock && <p className="cat-error" role="status">Low stock</p>}
+      {data.reorderLevel !== null && data.version === 0 && <p>Low-stock status starts after the first stock record.</p>}
+    </>}
+    {data?.canEdit && !pending && <form aria-label="Reorder level settings" onSubmit={event => void saveReorder(event)}
+      key={data.reorderVersion} className="cat-stack">
+      <fieldset disabled={busy || loading} className="cat-stack">
+        <legend>Low-stock warning</legend>
+        <label className="cat-label">Reorder level<input name="reorder-level" inputMode="numeric" maxLength={10}
+          defaultValue={data.reorderLevel ?? ''} /></label>
+        <small>Show Low stock at or below this quantity. Leave blank to turn it off.</small>
+        <button className="cat-secondary">Save reorder level</button>
+      </fieldset>
+    </form>}
     {data?.canEdit && !pending && <form className="cat-stack" onSubmit={submit}>
       <fieldset className="cat-stack" disabled={busy || loading}>
         <legend>Record stock</legend>

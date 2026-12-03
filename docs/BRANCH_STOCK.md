@@ -25,3 +25,22 @@ catalogue and shop commands and rechecks scope after acquiring the lock.
 Balances and their audit records commit together. Existing migrations are
 unchanged. Before real-money posting, a separate increment must integrate the
 reviewed valuation/movement and receipt rules from the database design.
+
+## Low-stock warnings
+
+Owners can set a whole-number reorder level for each variant at each branch.
+At or below the level, counted stock displays **Low stock**. Blank disables
+the warning; zero warns only when counted stock runs out. Unrecorded variants
+do not show a warning. Updating a reorder level does not change or post stock.
+Cashiers see the warning only in their authorised branch.
+
+## Opening stock import
+
+An owner can upload or paste a UTF-8 CSV with header `sku,quantity` and up to
+100 rows of positive whole quantities for existing SKUs in the selected
+branch. First preview the normalized quantities and fix any row errors.
+Preview does not create stock or reserve the rows. Apply writes every row
+in one transaction or rolls the whole file back. A reviewed SKU mapping that
+changes, or any intervening count/adjustment, forces a new preview. Retrying
+the same reviewed batch does not add duplicate events. This does not create
+new products, replace balances, import costs or post sales.
