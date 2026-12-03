@@ -271,12 +271,42 @@ test('catalogue HTTP, PostgreSQL RLS, precision, images and owner/cashier author
    assert.equal((await request(owner,tenant,{...scope,search:'ATOMIC1'})).data.total,0);
    await assert.rejects(()=>sql`select * from auth.catalogue_csv_batches`.execute(db),{code:'42501'});
   });
+  await t.test('held carts are isolated, versioned and repeat-safe without reserving stock',async()=>{
+   const p=await details(owner,tenant,scope,product),info=p.variants.find(v=>v.sku==='TEE-S-RED');
+   const held=(actor,where,body,id)=>request(actor,tenant,where,'/pos/held'+(id?'/'+id:''),body);
+   const input={action:'save',requestId:randomUUID(),holdId:null,expectedVersion:0,label:'Counter 1',items:[{variantId:info.id,quantity:2}]};
+   const response=await held(cashier,cashScope,input),id=response.data.id;
+   assert.equal(response.status,200);assert.equal(response.data.version,1);
+   assert.deepEqual((await held(cashier,cashScope,input)).data,{id,version:1,status:'held',replayed:true});
+   assert.equal((await held(cashier,cashScope,{...input,label:'Changed'})).status,409);
+   assert.equal((await held(owner,cashScope,undefined,id)).data.items[0].quantity,2);
+   assert.equal((await held(owner,{shopId:shop,branchId:sibling},undefined,id)).status,404);
+   assert.equal((await held(cashier,{shopId:shop,branchId:sibling})).status,403);
+   assert.equal((await held(foreign,cashScope)).status,403);
+   const ownerCart=await held(owner,cashScope,{...input,requestId:randomUUID(),label:'Owner cart'});
+   assert.equal(ownerCart.status,200);
+   assert.equal((await held(cashier,cashScope,undefined,ownerCart.data.id)).status,404);
+   assert.equal((await held(cashier,cashScope)).data.holds.length,1);
+   const newer={...input,holdId:id,expectedVersion:1,items:[{variantId:info.id,quantity:3}]};
+   const races=await Promise.all([held(cashier,cashScope,{...newer,requestId:randomUUID()}),held(cashier,cashScope,{...newer,requestId:randomUUID()})]);
+   assert.deepEqual(races.map(row=>row.status).sort(),[200,409]);
+   assert.equal((await held(cashier,cashScope,undefined,id)).data.items[0].quantity,3);
+   const discard={action:'discard',requestId:randomUUID(),holdId:id,expectedVersion:2};
+   assert.equal((await held(cashier,cashScope,discard)).data.status,'discarded');
+   assert.equal((await held(cashier,cashScope,discard)).data.replayed,true);
+   assert.equal((await held(owner,cashScope,undefined,id)).status,404);
+   assert.equal((await held(cashier,cashScope)).data.holds.length,0);
+   const stock=await request(owner,tenant,cashScope,'/stock/products/'+p.id+'/variants/'+info.id);
+   assert.equal(stock.data.quantity,7);assert.equal(stock.data.version,3);
+   for(const table of ['auth.pos_hold_events','auth.pos_held_carts'])
+    await assert.rejects(()=>sql`select * from ${sql.table(table)}`.execute(db),{code:'42501'});
+  });
  }finally{
   await app.close();
   for(const [tenant,id] of images)await removeUncommittedImage(tenant,id).catch(()=>{});
   for(const tenant of tenants)await admin.transaction().execute(async trx=>{
    await sql`update public.products set image_id=null where tenant_id=${tenant}::uuid`.execute(trx);
-   for(const table of ['auth.catalogue_csv_batches','auth.stock_reorder_levels','auth.branch_stock_events','auth.branch_stock','auth.catalogue_events','public.product_images','public.variant_barcodes','public.catalogue_prices','public.product_variants','public.product_shops','public.products','public.categories','public.brands','auth.access_events','public.membership_sessions','public.membership_roles','public.membership_scopes','public.branches','public.shops','public.memberships','public.roles'])await sql`delete from ${sql.table(table)} where tenant_id=${tenant}::uuid`.execute(trx);
+   for(const table of ['auth.pos_hold_events','auth.pos_held_carts','auth.catalogue_csv_batches','auth.stock_reorder_levels','auth.branch_stock_events','auth.branch_stock','auth.catalogue_events','public.product_images','public.variant_barcodes','public.catalogue_prices','public.product_variants','public.product_shops','public.products','public.categories','public.brands','auth.access_events','public.membership_sessions','public.membership_roles','public.membership_scopes','public.branches','public.shops','public.memberships','public.roles'])await sql`delete from ${sql.table(table)} where tenant_id=${tenant}::uuid`.execute(trx);
    await sql`delete from public.tenants where id=${tenant}::uuid`.execute(trx);
   });
   for(const a of accounts){await sql`delete from auth.password_resets where identity_id=${a.id}::uuid`.execute(admin);await sql`delete from auth.identity_sessions where identity_id=${a.id}::uuid`.execute(admin);await sql`delete from auth.identity_accounts where id=${a.id}::uuid`.execute(admin);}
