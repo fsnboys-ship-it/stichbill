@@ -14,7 +14,7 @@
   "packageManager": "npm@11.9.0",
   "scripts": {
     "dev": "concurrently --kill-others --names api,web \"npm:dev:api\" \"npm:dev:web\"",
-    "dev:api": "tsx watch --tsconfig apps/api/tsconfig.json --env-file-if-exists=.env apps/api/src/main.ts",
+    "dev:api": "npm run build --workspace @stichbill/domain && tsx watch --tsconfig apps/api/tsconfig.json --env-file-if-exists=.env apps/api/src/main.ts",
     "dev:web": "npm run dev --workspace @stichbill/web",
     "build": "npm run build --workspace @stichbill/api && npm run build --workspace @stichbill/api-client && npm run build --workspace @stichbill/domain && npm run build --workspace @stichbill/worker && npm run build --workspace @stichbill/web",
     "lint": "eslint .",

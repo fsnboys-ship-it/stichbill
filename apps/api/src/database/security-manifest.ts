@@ -173,3 +173,7 @@ export const stockLevelTables = {
 export const catalogueCsvFunctions = {
   catalogue_csv_conflicts: {args:'uuid, text[], text[], text[]', language:'plpgsql', volatility:'s', hash:'5ee1a7fba4c522920e126fe90cdfe3d4485365091b9e341cd9d16aeef9f2c6e1'},
 };
+
+export const posPreviewFunctions = {
+  pos_preview_variants: {args:'uuid, text, uuid[]', language:'plpgsql', volatility:'s', hash:'f7d18f2a37b18be156a0a4f2e78e42d8ef895f5a2f04c03010b542f919be8ab4'},
+};

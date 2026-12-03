@@ -71,6 +71,12 @@ test('mobile catalogue form components, images, variants, persistence and cashie
   await expect(label.getByRole('img',{name:'Barcode ALIAS-RED',exact:true})).toBeVisible();
   await label.getByRole('button',{name:'Close label',exact:true}).click();
   await expect(label).toHaveCount(0);
+  await catalogue.getByText('Checkout preview',{exact:true}).click();
+  await catalogue.getByLabel('Scan or enter SKU or barcode',{exact:true}).fill('00001234');
+  await catalogue.getByRole('button',{name:'Find item',exact:true}).click();
+  await catalogue.getByLabel('Quantity for COTTON-S-RED',{exact:true}).fill('2');
+  await catalogue.getByRole('button',{name:'Preview cart total',exact:true}).click();
+  await expect(catalogue.getByText('Catalogue subtotal: ₹199.00 for 2 items. No invoice issued.',{exact:true})).toBeVisible();
   await catalogue.getByLabel('Product image',{exact:true}).setInputFiles({name:'tiny.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64')});
   await expect(catalogue.getByRole('img',{name:'Cotton summer shirt'})).toBeVisible();
   await catalogue.getByRole('button',{name:'Edit variant COTTON-S-RED',exact:true}).click();const variant=catalogue.getByRole('form',{name:'Variant management'});await variant.getByLabel('Variant Cost price',{exact:true}).fill('49.000001');await variant.getByRole('button',{name:'Save variant',exact:true}).click();await expect(catalogue.getByText(/Cost ₹49.000001/)).toBeVisible();
