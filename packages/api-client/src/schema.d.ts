@@ -388,6 +388,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/catalogue/{tenant}/csv-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Owner-only dry run for new catalogue styles and variants; never writes data. */
+        post: operations["catalogue_csv_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/stock/{tenant}/products/{productId}/variants/{variantId}": {
         parameters: {
             query?: never;
@@ -1581,6 +1598,51 @@ export interface operations {
             };
             /** @description Image unavailable */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    catalogue_csv_preview: {
+        parameters: {
+            query: {
+                shopId: string;
+                branchId?: string;
+            };
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                tenant: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    csv: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Normalized preview rows with row-specific issues */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Owner access required */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

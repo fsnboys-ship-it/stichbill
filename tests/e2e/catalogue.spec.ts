@@ -59,6 +59,18 @@ test('mobile catalogue form components, images, variants, persistence and cashie
   await expect(catalogue.getByText('Imported 1 opening stock rows.',{exact:true})).toBeVisible();
   await catalogue.getByRole('button',{name:'Branch stock for COTTON-L-BLUE',exact:true}).click();
   await expect(catalogue.getByRole('region',{name:'Stock for COTTON-L-BLUE'}).getByText('On hand: 4',{exact:true})).toBeVisible();
+  await catalogue.getByText('Preview catalogue CSV',{exact:true}).click();
+  await catalogue.getByRole('button',{name:'Use example CSV',exact:true}).click();
+  await catalogue.getByRole('button',{name:'Check catalogue file',exact:true}).click();
+  await expect(catalogue.getByText('No issues found. Nothing was saved.',{exact:true})).toBeVisible();
+  await catalogue.getByRole('button',{name:'Barcode label for COTTON-S-RED',exact:true}).click();
+  const label=page.getByRole('dialog',{name:'Variant barcode label'});
+  await expect(label.getByRole('img',{name:'Barcode 00001234',exact:true})).toBeVisible();
+  expect(await label.locator('svg rect').count()).toBeGreaterThan(2);
+  await label.getByLabel('Barcode to print').selectOption('ALIAS-RED');
+  await expect(label.getByRole('img',{name:'Barcode ALIAS-RED',exact:true})).toBeVisible();
+  await label.getByRole('button',{name:'Close label',exact:true}).click();
+  await expect(label).toHaveCount(0);
   await catalogue.getByLabel('Product image',{exact:true}).setInputFiles({name:'tiny.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64')});
   await expect(catalogue.getByRole('img',{name:'Cotton summer shirt'})).toBeVisible();
   await catalogue.getByRole('button',{name:'Edit variant COTTON-S-RED',exact:true}).click();const variant=catalogue.getByRole('form',{name:'Variant management'});await variant.getByLabel('Variant Cost price',{exact:true}).fill('49.000001');await variant.getByRole('button',{name:'Save variant',exact:true}).click();await expect(catalogue.getByText(/Cost ₹49.000001/)).toBeVisible();

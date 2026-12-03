@@ -131,6 +131,17 @@ test('catalogue HTTP, PostgreSQL RLS, precision, images and owner/cashier author
    assert.equal((await read(first,importScope)).data.quantity,2);
    const last=await read(second,importScope);assert.equal(last.data.quantity,4);assert.equal(last.data.history.length,1);
   });
+  await t.test('catalogue CSV dry-run checks other shops and never creates catalogue records',async()=>{
+   const header='style_code,product_name,sku,size,colour,cost_price,selling_price,mrp,barcode';
+   const csv=header+'\nNEWCSV,"New shirt, linen",NEWCSV-ONE,S,WHITE,30.000001,60,75,000909\nNEWCSV2,Hidden candidate,HIDDEN-S,S,BLACK,9,20,25,';
+   const result=await request(owner,tenant,scope,'/csv-preview',{csv});
+   assert.equal(result.status,200); assert.equal(result.data.saved,false);
+   assert.equal(result.data.rows[0].barcode,'000909');assert.equal(result.data.rows[0].name,'New shirt, linen');
+   assert.equal(result.data.issues.length,1);assert.equal(result.data.issues[0].line,3);
+   assert.equal((await request(cashier,tenant,cashScope,'/csv-preview',{csv})).status,403);
+   assert.equal((await request(owner,tenant,scope,'/csv-preview',{csv},{'x-csrf-token':''})).status,403);
+   assert.equal((await request(owner,tenant,{...scope,search:'NEWCSV'})).data.total,0);
+  });
   await t.test('SKU/barcode search, metadata filters and bounded pagination',async()=>{
    for(const search of ['TEE-S-RED','000123','BLUE','Cotton']){const r=await request(owner,tenant,{...scope,search});assert.equal(r.status,200);assert.equal(r.data.total,1);}
    assert.equal((await request(owner,tenant,{...scope,categoryId:category,brandId:brand})).data.total,1);
