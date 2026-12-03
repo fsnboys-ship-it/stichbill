@@ -152,3 +152,12 @@ export const catalogueTables: Record<string,{schema:string;policy:string;select:
     "select": false
   }
 };
+
+export const stockFunctions = {
+  stock_read: {args:'uuid, uuid, uuid', language:'plpgsql', volatility:'s', hash:'03df1e4f19dfd82cb6c154dbafa256aa5cb570b599b66648215d8ac829cde013'},
+  stock_post: {args:'uuid, uuid, uuid, uuid, text, integer, integer, text', language:'plpgsql', volatility:'v', hash:'1a9887be701f36bf5cac5dfcf3c6acf7325adc2db0db08b3f0a61a8d7cc57813'},
+};
+export const stockTables = {
+  branch_stock: {schema:'auth', select:false, policy:'false'},
+  branch_stock_events: {schema:'auth', select:false, policy:'false'},
+};

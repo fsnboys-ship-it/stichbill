@@ -19,11 +19,18 @@ test('mobile catalogue form components, images, variants, persistence and cashie
   await page.getByLabel('Business name').fill('Catalogue browser business');await page.getByLabel('Your name').fill('Catalogue owner');await page.getByRole('button',{name:'Create business',exact:true}).click();
   await page.getByLabel('Location code').fill('CAT');await page.getByLabel('Location name').fill('Catalogue shop');await page.getByLabel('Address',{exact:true}).fill('Test street');await page.getByLabel('Business contact').fill('Test contact');await page.getByRole('button',{name:'Save shop',exact:true}).click();
   await expect(page.getByRole('button',{name:'Edit shop CAT',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'New branch',exact:true}).click();
+  await page.getByLabel('Location code').fill('STOCK');await page.getByLabel('Location name').fill('Stock branch');
+  await page.getByLabel('Address',{exact:true}).fill('Test branch street');
+  await page.getByRole('button',{name:'Save branch',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Edit branch STOCK',exact:true})).toBeVisible();
   const catalogue=page.getByRole('region',{name:'Product catalogue',exact:true});
   await catalogue.getByRole('button',{name:'Reload shops'}).click();await expect(catalogue.getByText('No matching products',{exact:true})).toBeVisible();
   await catalogue.getByRole('button',{name:'Categories',exact:true}).click();await catalogue.getByLabel('Category name',{exact:true}).fill('Shirts');await catalogue.getByRole('button',{name:'Save category',exact:true}).click();await expect(catalogue.getByRole('button',{name:'Edit Shirts'})).toBeVisible();
   await catalogue.getByRole('button',{name:'Brands',exact:true}).click();await catalogue.getByLabel('Brand name',{exact:true}).fill('House label');await catalogue.getByRole('button',{name:'Save brand',exact:true}).click();await expect(catalogue.getByRole('button',{name:'Edit House label'})).toBeVisible();
-  await catalogue.getByRole('button',{name:'Products',exact:true}).click();await catalogue.getByRole('button',{name:'Add product',exact:true}).click();
+  await catalogue.getByRole('button',{name:'Products',exact:true}).click();
+  await catalogue.getByLabel('Catalogue branch').selectOption({label:'Stock branch'});
+  await catalogue.getByRole('button',{name:'Add product',exact:true}).click();
   const editor=catalogue.getByRole('form',{name:'Add product',exact:true});await editor.getByRole('button',{name:'Save product',exact:true}).click();expect(await editor.getByLabel('Product name').evaluate((input: HTMLInputElement)=>input.validity.valid)).toBe(false);
   await editor.getByLabel('Product name').fill('Cotton summer shirt');await editor.getByLabel('Style code').fill('COTTON-01');await editor.getByLabel('Product description').fill('Everyday cotton shirt');await editor.getByLabel('HSN metadata').fill('6205');
   await editor.getByLabel('Category',{exact:true}).selectOption({label:'Shirts'});await editor.getByLabel('Brand',{exact:true}).selectOption({label:'House label'});
@@ -31,6 +38,16 @@ test('mobile catalogue form components, images, variants, persistence and cashie
   await editor.getByRole('button',{name:'Add variant row'}).click();await editor.getByLabel('Variant 2 SKU',{exact:true}).fill('COTTON-L-BLUE');await editor.getByLabel('Variant 2 Size',{exact:true}).fill('L');await editor.getByLabel('Variant 2 Colour',{exact:true}).fill('BLUE');await editor.getByLabel('Variant 2 Selling price',{exact:true}).fill('120');await editor.getByLabel('Variant 2 MRP',{exact:true}).fill('160');
   await editor.getByRole('button',{name:'Save product',exact:true}).click();await expect(catalogue.getByRole('article',{name:'Product details'})).toBeVisible();await expect(catalogue.getByText('COTTON-S-RED',{exact:true})).toBeVisible();await expect(catalogue.getByText('COTTON-L-BLUE',{exact:true})).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+  await catalogue.getByRole('button',{name:'Branch stock for COTTON-S-RED',exact:true}).click();
+  const stock=catalogue.getByRole('region',{name:'Stock for COTTON-S-RED'});
+  await stock.getByLabel('Stock operation').selectOption('opening');
+  await stock.getByLabel('Quantity',{exact:true}).fill('10');await stock.getByLabel('Reason',{exact:true}).fill('Opening rack count');
+  await stock.getByRole('button',{name:'Save stock'}).click();
+  await expect(stock.getByText('On hand: 10',{exact:true})).toBeVisible();
+  await stock.getByLabel('Stock operation').selectOption('adjustment');
+  await stock.getByLabel('Change in quantity').fill('-2');await stock.getByLabel('Reason',{exact:true}).fill('Damaged pieces');
+  await stock.getByRole('button',{name:'Save stock'}).click();
+  await expect(stock.getByText('On hand: 8',{exact:true})).toBeVisible();
   await catalogue.getByLabel('Product image',{exact:true}).setInputFiles({name:'tiny.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64')});
   await expect(catalogue.getByRole('img',{name:'Cotton summer shirt'})).toBeVisible();
   await catalogue.getByRole('button',{name:'Edit variant COTTON-S-RED',exact:true}).click();const variant=catalogue.getByRole('form',{name:'Variant management'});await variant.getByLabel('Variant Cost price',{exact:true}).fill('49.000001');await variant.getByRole('button',{name:'Save variant',exact:true}).click();await expect(catalogue.getByText(/Cost ₹49.000001/)).toBeVisible();
@@ -50,6 +67,11 @@ test('mobile catalogue form components, images, variants, persistence and cashie
    const cashier=await cashierContext.newPage();await cashier.goto('/');await cashier.getByLabel('Email address').fill(staffEmail);await cashier.getByLabel('Password',{exact:true}).fill(password);await cashier.getByRole('button',{name:'Sign in',exact:true}).click();
    const readOnly=cashier.getByRole('region',{name:'Product catalogue',exact:true});await expect(readOnly.getByRole('button',{name:'View Updated cotton shirt',exact:true})).toBeVisible();await expect(readOnly.getByRole('button',{name:'Add product',exact:true})).toHaveCount(0);await expect(readOnly.getByRole('button',{name:'Categories',exact:true})).toHaveCount(0);
    await readOnly.getByRole('button',{name:'View Updated cotton shirt',exact:true}).click();await expect(readOnly.getByText('COTTON-S-RED',{exact:true})).toBeVisible();await expect(readOnly.getByText(/Cost ₹/)).toHaveCount(0);await expect(readOnly.getByRole('button',{name:'Edit product',exact:true})).toHaveCount(0);
+   await readOnly.getByRole('button',{name:'Branch stock for COTTON-S-RED',exact:true}).click();
+   const cashierStock=readOnly.getByRole('region',{name:'Stock for COTTON-S-RED'});
+   await expect(cashierStock.getByText('On hand: 8',{exact:true})).toBeVisible();
+   await expect(cashierStock.getByRole('button',{name:'Save stock'})).toHaveCount(0);
+   await expect(cashierStock.getByText('Recent stock activity')).toHaveCount(0);
   }finally{await cashierContext.close();}
  }finally{
   const db=new pg.Client({connectionString:url});await db.connect();
@@ -58,7 +80,7 @@ test('mobile catalogue form components, images, variants, persistence and cashie
    for(const{tenant_id:tenant}of tenants){
     const images=(await db.query('SELECT id FROM public.product_images WHERE tenant_id=$1',[tenant])).rows;for(const image of images)await removeUncommittedImage(tenant,image.id).catch(()=>{});
     await db.query('BEGIN');await db.query('UPDATE public.products SET image_id=NULL WHERE tenant_id=$1',[tenant]);
-    for(const table of ['auth.catalogue_events','public.product_images','public.variant_barcodes','public.catalogue_prices','public.product_variants','public.product_shops','public.products','public.categories','public.brands','auth.access_events','public.membership_sessions','public.membership_roles','public.membership_scopes','public.branches','public.shops','public.memberships','public.roles'])await db.query(`DELETE FROM ${table} WHERE tenant_id=$1`,[tenant]);await db.query('DELETE FROM public.tenants WHERE id=$1',[tenant]);await db.query('COMMIT');
+    for(const table of ['auth.branch_stock_events','auth.branch_stock','auth.catalogue_events','public.product_images','public.variant_barcodes','public.catalogue_prices','public.product_variants','public.product_shops','public.products','public.categories','public.brands','auth.access_events','public.membership_sessions','public.membership_roles','public.membership_scopes','public.branches','public.shops','public.memberships','public.roles'])await db.query(`DELETE FROM ${table} WHERE tenant_id=$1`,[tenant]);await db.query('DELETE FROM public.tenants WHERE id=$1',[tenant]);await db.query('COMMIT');
    }
    for(const address of [email,staffEmail]){const identities=(await db.query('SELECT id FROM auth.identity_accounts WHERE normalised_email=$1',[address])).rows;for(const{id}of identities){await db.query('DELETE FROM auth.password_resets WHERE identity_id=$1',[id]);await db.query('DELETE FROM auth.identity_sessions WHERE identity_id=$1',[id]);await db.query('DELETE FROM auth.identity_accounts WHERE id=$1',[id]);}}
   }finally{await db.end();}

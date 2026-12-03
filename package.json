@@ -19,7 +19,7 @@
     "build": "npm run build --workspace @stichbill/api && npm run build --workspace @stichbill/api-client && npm run build --workspace @stichbill/domain && npm run build --workspace @stichbill/worker && npm run build --workspace @stichbill/web",
     "lint": "eslint .",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "test:unit": "npm run build --workspace @stichbill/api && node scripts/run-tests.mjs unit",
+    "test:unit": "npm run build --workspace @stichbill/api && npm run build --workspace @stichbill/domain && node scripts/run-tests.mjs unit",
     "test:integration": "npm run build --workspace @stichbill/api && node --env-file-if-exists=.env.test --env-file-if-exists=.env.test.db scripts/run-tests.mjs integration",
     "test": "npm run test:unit && npm run test:integration",
     "test:e2e": "playwright test",

@@ -1,3 +1,4 @@
+import { addStockContract } from "./stock/contract.js";
 import 'reflect-metadata';
 import { Module, type DynamicModule } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
@@ -27,6 +28,7 @@ export async function createApp(config: AppConfig, options: { probe?: () => Prom
   const document = SwaggerModule.createDocument(app, new DocumentBuilder().setTitle('STICH BILL API').setVersion('0.0.0').setDescription('Local development health and owner authentication API.').build());
   addAuthContract(document);
   addCatalogueContract(document);
+  addStockContract(document);
   SwaggerModule.setup('api/docs', app, document);
   return { app, document };
 }

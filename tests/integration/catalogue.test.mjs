@@ -22,7 +22,7 @@ test('catalogue HTTP, PostgreSQL RLS, precision, images and owner/cashier author
  async function account(){const email=randomUUID()+'@example.test',token=secret();await sql`select auth.register_owner(${email},${encoded},${digest(token)})`.execute(db);const id=(await sql`select id from auth.identity_accounts where normalised_email=${email}`.execute(admin)).rows[0].id;const a={email,token,id,csrf:secret(),ip:'127.'+[...randomBytes(3)].join('.')};accounts.push(a);return a;}
  async function onboard(a){const tenant=(await sql`select auth.onboard(${digest(a.token)},'Synthetic catalogue business','Owner') as id`.execute(db)).rows[0].id;tenants.push(tenant);return tenant;}
  const location=(a,tenant,kind,shop,code)=>withTenantContext(db,a.token,tenant,async trx=>(await sql`select auth.save_location(${tenant}::uuid,${kind},null,${shop}::uuid,${code},${'Location '+code},'Test address','Test contact',true) as id`.execute(trx)).rows[0].id);
- async function request(a,tenant,scope,path='',body,headers={}){const query=new URLSearchParams(scope);const r=await app.inject({remoteAddress:a.ip,method:body===undefined?'GET':'POST',url:`/api/v1/auth/catalogue/${tenant}${path}?${query}`,headers:{origin:'http://127.0.0.1:5173',cookie:`__Host-stich-session=${a.token}; __Host-stich-csrf=${a.csrf}`,'x-csrf-token':a.csrf,...headers},...(body===undefined?{}:{payload:body})});return{status:r.statusCode,data:r.headers['content-type']?.includes('json')?r.json():null,response:r};}
+ async function request(a,tenant,scope,path='',body,headers={}){const query=new URLSearchParams(scope);const route=path.startsWith('/stock/')?'stock':'catalogue';if(route==='stock')path=path.slice(6);const r=await app.inject({remoteAddress:a.ip,method:body===undefined?'GET':'POST',url:`/api/v1/auth/${route}/${tenant}${path}?${query}`,headers:{origin:'http://127.0.0.1:5173',cookie:`__Host-stich-session=${a.token}; __Host-stich-csrf=${a.csrf}`,'x-csrf-token':a.csrf,...headers},...(body===undefined?{}:{payload:body})});return{status:r.statusCode,data:r.headers['content-type']?.includes('json')?r.json():null,response:r};}
  const details=async(a,tenant,scope,id)=>(await request(a,tenant,scope,'/products/'+id)).data.products[0];
  const make=(scope,style,variants=[sampleVariant()])=>({id:null,version:null,styleCode:style,name:'Cotton shirt',description:'A real catalogue record',categoryId:null,brandId:null,hsnCode:'6205',active:true,shopIds:[scope.shopId],variants});
  try{
@@ -47,6 +47,43 @@ test('catalogue HTTP, PostgreSQL RLS, precision, images and owner/cashier author
    const failed=await request(owner,tenant,scope,'/products',make(scope,'ROLLBACK',[sampleVariant('UNIQUE-FIRST','M','RED',['ATOMIC']),sampleVariant('TEE-S-RED','L','BLUE',['ATOMIC-2'])]));assert.equal(failed.status,409);
    assert.equal((await sql`select count(*)::int as n from public.products where tenant_id=${tenant}::uuid and style_code='ROLLBACK'`.execute(admin)).rows[0].n,0);
    assert.equal((await sql`select count(*)::int as n from public.product_variants where tenant_id=${tenant}::uuid and sku='UNIQUE-FIRST'`.execute(admin)).rows[0].n,0);
+  });
+  await t.test('branch stock persists exact piece counts, retries once and does not leak to cashiers',async()=>{
+   const p=await details(owner,tenant,scope,product);
+   const path='/stock/products/'+p.id+'/variants/'+p.variants[0].id,otherPath='/stock/products/'+p.id+'/variants/'+p.variants[1].id;
+   const siblingScope={shopId:shop,branchId:sibling};
+   const send=(a=owner,b=undefined,where=cashScope,which=path)=>request(a,tenant,where,which,b);
+   const cmd=(kind,amount,expectedVersion)=>({requestId:randomUUID(),kind,amount,expectedVersion,reason:'Synthetic test'});
+   assert.deepEqual((await send()).data,{quantity:0,version:0,canEdit:true,history:[]});
+   assert.equal((await send(owner,undefined,scope)).status,400);
+   assert.equal((await send(cashier,undefined,siblingScope)).status,403);
+   assert.equal((await request(foreign,tenant,cashScope,path)).status,403);
+   assert.equal((await request(owner,tenant,{shopId:secondShop,branchId:branch},path)).status,403);
+   assert.equal((await send(cashier,cmd('opening',8,0))).status,403);
+   const opening=cmd('opening',8,0);
+   const first=await send(owner,opening);assert.equal(first.status,200);assert.equal(first.data.replayed,false);
+   const retry=await send(owner,opening);assert.equal(retry.status,200);assert.equal(retry.data.replayed,true);assert.equal(retry.data.version,1);
+   assert.equal((await send(owner,{...opening,amount:9})).status,409);
+   assert.equal((await send(owner,opening,siblingScope)).status,409);
+   assert.equal((await send(owner,cmd('adjustment',-9,1))).status,409);
+   assert.equal((await send(owner,cmd('count',2.5,1))).status,400);
+   assert.equal((await request(owner,tenant,cashScope,path,cmd('adjustment',1,1),{'x-csrf-token':''})).status,403);
+   const race=await Promise.all([send(owner,cmd('adjustment',-1,1)),send(owner,cmd('adjustment',-1,1))]);
+   assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);
+   assert.equal((await send(owner,cmd('count',7,2))).status,200);
+   const ownerStock=(await send()).data;
+   assert.equal(ownerStock.quantity,7);assert.equal(ownerStock.version,3);
+   assert.deepEqual(ownerStock.history.map(e=>[e.kind,e.delta]),[['count',0],['adjustment',-1],['opening',8]]);
+   assert.deepEqual((await send(cashier)).data,{quantity:7,version:3,canEdit:false,history:[]});
+   assert.equal((await send(owner,undefined,siblingScope)).data.quantity,0);
+   assert.equal((await send(owner,cmd('count',0,0),cashScope,otherPath)).status,200);
+   assert.equal((await send(owner,cmd('opening',12,1),cashScope,otherPath)).status,400);
+   const firstCount=(await send(owner,undefined,cashScope,otherPath)).data;
+   assert.equal(firstCount.version,1);assert.equal(firstCount.history[0].delta,0);
+   for(const table of ['auth.branch_stock','auth.branch_stock_events']){
+    await assert.rejects(()=>sql`select * from ${sql.table(table)}`.execute(db),{code:'42501'});
+    await assert.rejects(()=>sql`delete from ${sql.table(table)}`.execute(db),{code:'42501'});
+   }
   });
   await t.test('SKU/barcode search, metadata filters and bounded pagination',async()=>{
    for(const search of ['TEE-S-RED','000123','BLUE','Cotton']){const r=await request(owner,tenant,{...scope,search});assert.equal(r.status,200);assert.equal(r.data.total,1);}
@@ -126,7 +163,7 @@ test('catalogue HTTP, PostgreSQL RLS, precision, images and owner/cashier author
   for(const [tenant,id] of images)await removeUncommittedImage(tenant,id).catch(()=>{});
   for(const tenant of tenants)await admin.transaction().execute(async trx=>{
    await sql`update public.products set image_id=null where tenant_id=${tenant}::uuid`.execute(trx);
-   for(const table of ['auth.catalogue_events','public.product_images','public.variant_barcodes','public.catalogue_prices','public.product_variants','public.product_shops','public.products','public.categories','public.brands','auth.access_events','public.membership_sessions','public.membership_roles','public.membership_scopes','public.branches','public.shops','public.memberships','public.roles'])await sql`delete from ${sql.table(table)} where tenant_id=${tenant}::uuid`.execute(trx);
+   for(const table of ['auth.branch_stock_events','auth.branch_stock','auth.catalogue_events','public.product_images','public.variant_barcodes','public.catalogue_prices','public.product_variants','public.product_shops','public.products','public.categories','public.brands','auth.access_events','public.membership_sessions','public.membership_roles','public.membership_scopes','public.branches','public.shops','public.memberships','public.roles'])await sql`delete from ${sql.table(table)} where tenant_id=${tenant}::uuid`.execute(trx);
    await sql`delete from public.tenants where id=${tenant}::uuid`.execute(trx);
   });
   for(const a of accounts){await sql`delete from auth.password_resets where identity_id=${a.id}::uuid`.execute(admin);await sql`delete from auth.identity_sessions where identity_id=${a.id}::uuid`.execute(admin);await sql`delete from auth.identity_accounts where id=${a.id}::uuid`.execute(admin);}
