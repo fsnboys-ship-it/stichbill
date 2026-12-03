@@ -38,6 +38,11 @@ jobs:
       - run: node scripts/start-ci-postgres.mjs
       - run: node --env-file=.env.ci-admin scripts/setup-ci-db.mjs
       - run: npm run verify
+      - name: Install age for real backup encryption tests
+        run: sudo apt-get update && sudo apt-get install --yes age
+      - run: npm run test:backup
+        env:
+          STICHBILL_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
