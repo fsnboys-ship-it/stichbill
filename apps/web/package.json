@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@stichbill/api-client": "0.0.0",
+    "jsbarcode": "3.12.3",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

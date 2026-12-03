@@ -169,3 +169,7 @@ export const stockLevelFunctions = {
 export const stockLevelTables = {
   stock_reorder_levels: {schema:'auth', select:false, policy:'false'},
 };
+
+export const catalogueCsvFunctions = {
+  catalogue_csv_conflicts: {args:'uuid, text[], text[], text[]', language:'plpgsql', volatility:'s', hash:'5ee1a7fba4c522920e126fe90cdfe3d4485365091b9e341cd9d16aeef9f2c6e1'},
+};

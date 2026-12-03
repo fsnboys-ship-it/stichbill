@@ -1,3 +1,4 @@
+import { catalogueCsvRoute } from "../catalogue/csv-preview.js";
 import { openingImportRoute } from "../stock/import.js";
 import { stockRoutes } from "../stock/routes.js";
 import { catalogueRoutes } from '../catalogue/routes.js';
@@ -56,6 +57,7 @@ function configureAuthRoutes(server: FastifyInstance, db: Kysely<Database>, deli
   });
   organisationRoutes(server, db, session);
   catalogueRoutes(server, db, session);
+  catalogueCsvRoute(server, db, session);
   stockRoutes(server, db, session);
   openingImportRoute(server, db, session);
   const rotate = (reply: FastifyReply, value: string) => {
