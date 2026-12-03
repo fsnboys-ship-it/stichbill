@@ -48,6 +48,17 @@ test('mobile catalogue form components, images, variants, persistence and cashie
   await stock.getByLabel('Change in quantity').fill('-2');await stock.getByLabel('Reason',{exact:true}).fill('Damaged pieces');
   await stock.getByRole('button',{name:'Save stock'}).click();
   await expect(stock.getByText('On hand: 8',{exact:true})).toBeVisible();
+  await stock.getByRole('textbox',{name:'Reorder level',exact:true}).fill('8');
+  await stock.getByRole('button',{name:'Save reorder level',exact:true}).click();
+  await expect(stock.getByText('Low stock',{exact:true})).toBeVisible();
+  await catalogue.getByText('Import opening stock',{exact:true}).click();
+  await catalogue.getByLabel('Opening stock CSV',{exact:true}).fill('sku,quantity\nCOTTON-L-BLUE,4');
+  await catalogue.getByRole('button',{name:'Preview rows',exact:true}).click();
+  await expect(catalogue.getByText('COTTON-L-BLUE: 4',{exact:true})).toBeVisible();
+  await catalogue.getByRole('button',{name:'Apply opening stock',exact:true}).click();
+  await expect(catalogue.getByText('Imported 1 opening stock rows.',{exact:true})).toBeVisible();
+  await catalogue.getByRole('button',{name:'Branch stock for COTTON-L-BLUE',exact:true}).click();
+  await expect(catalogue.getByRole('region',{name:'Stock for COTTON-L-BLUE'}).getByText('On hand: 4',{exact:true})).toBeVisible();
   await catalogue.getByLabel('Product image',{exact:true}).setInputFiles({name:'tiny.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64')});
   await expect(catalogue.getByRole('img',{name:'Cotton summer shirt'})).toBeVisible();
   await catalogue.getByRole('button',{name:'Edit variant COTTON-S-RED',exact:true}).click();const variant=catalogue.getByRole('form',{name:'Variant management'});await variant.getByLabel('Variant Cost price',{exact:true}).fill('49.000001');await variant.getByRole('button',{name:'Save variant',exact:true}).click();await expect(catalogue.getByText(/Cost ₹49.000001/)).toBeVisible();
@@ -70,6 +81,8 @@ test('mobile catalogue form components, images, variants, persistence and cashie
    await readOnly.getByRole('button',{name:'Branch stock for COTTON-S-RED',exact:true}).click();
    const cashierStock=readOnly.getByRole('region',{name:'Stock for COTTON-S-RED'});
    await expect(cashierStock.getByText('On hand: 8',{exact:true})).toBeVisible();
+   await expect(cashierStock.getByText('Low stock',{exact:true})).toBeVisible();
+   await expect(cashierStock.getByRole('button',{name:'Save reorder level',exact:true})).toHaveCount(0);
    await expect(cashierStock.getByRole('button',{name:'Save stock'})).toHaveCount(0);
    await expect(cashierStock.getByText('Recent stock activity')).toHaveCount(0);
   }finally{await cashierContext.close();}
@@ -80,7 +93,7 @@ test('mobile catalogue form components, images, variants, persistence and cashie
    for(const{tenant_id:tenant}of tenants){
     const images=(await db.query('SELECT id FROM public.product_images WHERE tenant_id=$1',[tenant])).rows;for(const image of images)await removeUncommittedImage(tenant,image.id).catch(()=>{});
     await db.query('BEGIN');await db.query('UPDATE public.products SET image_id=NULL WHERE tenant_id=$1',[tenant]);
-    for(const table of ['auth.branch_stock_events','auth.branch_stock','auth.catalogue_events','public.product_images','public.variant_barcodes','public.catalogue_prices','public.product_variants','public.product_shops','public.products','public.categories','public.brands','auth.access_events','public.membership_sessions','public.membership_roles','public.membership_scopes','public.branches','public.shops','public.memberships','public.roles'])await db.query(`DELETE FROM ${table} WHERE tenant_id=$1`,[tenant]);await db.query('DELETE FROM public.tenants WHERE id=$1',[tenant]);await db.query('COMMIT');
+    for(const table of ['auth.stock_reorder_levels','auth.branch_stock_events','auth.branch_stock','auth.catalogue_events','public.product_images','public.variant_barcodes','public.catalogue_prices','public.product_variants','public.product_shops','public.products','public.categories','public.brands','auth.access_events','public.membership_sessions','public.membership_roles','public.membership_scopes','public.branches','public.shops','public.memberships','public.roles'])await db.query(`DELETE FROM ${table} WHERE tenant_id=$1`,[tenant]);await db.query('DELETE FROM public.tenants WHERE id=$1',[tenant]);await db.query('COMMIT');
    }
    for(const address of [email,staffEmail]){const identities=(await db.query('SELECT id FROM auth.identity_accounts WHERE normalised_email=$1',[address])).rows;for(const{id}of identities){await db.query('DELETE FROM auth.password_resets WHERE identity_id=$1',[id]);await db.query('DELETE FROM auth.identity_sessions WHERE identity_id=$1',[id]);await db.query('DELETE FROM auth.identity_accounts WHERE id=$1',[id]);}}
   }finally{await db.end();}

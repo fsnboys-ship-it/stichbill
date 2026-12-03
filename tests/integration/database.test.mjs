@@ -109,12 +109,13 @@ test('access foundation against real PostgreSQL runtime role', async t => {
         await writeFile(join(dir,'20261103000200_organisation_access.sql'),await readFile(resolve('database/migrations/20261103000200_organisation_access.sql'),'utf8'));
         await writeFile(join(dir,'20261103000300_product_catalogue.sql'),await readFile(resolve('database/migrations/20261103000300_product_catalogue.sql'),'utf8'));
         await writeFile(join(dir,'20261103000400_branch_stock.sql'),await readFile(resolve('database/migrations/20261103000400_branch_stock.sql'),'utf8'));
+        await writeFile(join(dir,'20261103000500_stock_reorder_levels.sql'),await readFile(resolve('database/migrations/20261103000500_stock_reorder_levels.sql'),'utf8'));
         await writeFile(join(dir,name),original+'\n-- tampered'); await assert.rejects(()=>applyMigrations(migration,dir),/checksum/);
         await writeFile(join(dir,name),original);
         await writeFile(join(dir,'20261104000100_failure.sql'),'CREATE TABLE public.rollback_fixture(id int); SELECT 1/0;');
         await assert.rejects(()=>applyMigrations(migration,dir),{code:'22012'});
         assert.equal((await sql`select to_regclass('public.rollback_fixture') as name`.execute(migration)).rows[0].name,null);
-        assert.equal((await sql`select count(*)::int as count from public.migration_history`.execute(migration)).rows[0].count,6);
+        assert.equal((await sql`select count(*)::int as count from public.migration_history`.execute(migration)).rows[0].count,7);
       } finally {await rm(dir,{recursive:true});}
     });
     await t.test('real API readiness accepts runtime and rejects migrator credentials',async()=>{

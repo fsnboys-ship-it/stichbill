@@ -161,3 +161,11 @@ export const stockTables = {
   branch_stock: {schema:'auth', select:false, policy:'false'},
   branch_stock_events: {schema:'auth', select:false, policy:'false'},
 };
+
+export const stockLevelFunctions = {
+  stock_level_read: {args:'uuid, uuid, uuid', language:'plpgsql', volatility:'s', hash:'1a5a41c39e7db764534d5d8890939fdc2bdde35c5d3ae6442baebe4e9c31a3cf'},
+  stock_level_save: {args:'uuid, uuid, uuid, integer, integer', language:'plpgsql', volatility:'v', hash:'aed7112cb2200f537bca4b7e0e9dfc3b118fa718653a34a26891b09c4216b640'},
+};
+export const stockLevelTables = {
+  stock_reorder_levels: {schema:'auth', select:false, policy:'false'},
+};

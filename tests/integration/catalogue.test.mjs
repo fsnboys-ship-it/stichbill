@@ -54,7 +54,7 @@ test('catalogue HTTP, PostgreSQL RLS, precision, images and owner/cashier author
    const siblingScope={shopId:shop,branchId:sibling};
    const send=(a=owner,b=undefined,where=cashScope,which=path)=>request(a,tenant,where,which,b);
    const cmd=(kind,amount,expectedVersion)=>({requestId:randomUUID(),kind,amount,expectedVersion,reason:'Synthetic test'});
-   assert.deepEqual((await send()).data,{quantity:0,version:0,canEdit:true,history:[]});
+   assert.deepEqual((await send()).data,{quantity:0,version:0,canEdit:true,history:[],reorderLevel:null,reorderVersion:0,lowStock:false});
    assert.equal((await send(owner,undefined,scope)).status,400);
    assert.equal((await send(cashier,undefined,siblingScope)).status,403);
    assert.equal((await request(foreign,tenant,cashScope,path)).status,403);
@@ -74,7 +74,7 @@ test('catalogue HTTP, PostgreSQL RLS, precision, images and owner/cashier author
    const ownerStock=(await send()).data;
    assert.equal(ownerStock.quantity,7);assert.equal(ownerStock.version,3);
    assert.deepEqual(ownerStock.history.map(e=>[e.kind,e.delta]),[['count',0],['adjustment',-1],['opening',8]]);
-   assert.deepEqual((await send(cashier)).data,{quantity:7,version:3,canEdit:false,history:[]});
+   assert.deepEqual((await send(cashier)).data,{quantity:7,version:3,canEdit:false,history:[],reorderLevel:null,reorderVersion:0,lowStock:false});
    assert.equal((await send(owner,undefined,siblingScope)).data.quantity,0);
    assert.equal((await send(owner,cmd('count',0,0),cashScope,otherPath)).status,200);
    assert.equal((await send(owner,cmd('opening',12,1),cashScope,otherPath)).status,400);
@@ -84,6 +84,52 @@ test('catalogue HTTP, PostgreSQL RLS, precision, images and owner/cashier author
     await assert.rejects(()=>sql`select * from ${sql.table(table)}`.execute(db),{code:'42501'});
     await assert.rejects(()=>sql`delete from ${sql.table(table)}`.execute(db),{code:'42501'});
    }
+  });
+  await t.test('low-stock levels are branch-specific, versioned and only owner editable',async()=>{
+   const p=await details(owner,tenant,scope,product);
+   const path='/stock/products/'+p.id+'/variants/'+p.variants[0].id;
+   const siblingScope={shopId:shop,branchId:sibling};
+   const save=(value,version,where=cashScope,account=owner)=>request(account,tenant,where,path+'/reorder-level',{level:value,expectedVersion:version});
+   assert.equal((await save(7,0,cashScope,cashier)).status,403);
+   assert.equal((await save(-1,0)).status,400);
+   assert.equal((await save(2.5,0)).status,400);
+   const uncounted=await save(5,0,siblingScope);
+   assert.equal(uncounted.status,200);assert.equal(uncounted.data.lowStock,false);assert.equal(uncounted.data.reorderVersion,1);
+   const at=await save(7,0);assert.equal(at.status,200);assert.equal(at.data.lowStock,true);assert.equal(at.data.reorderVersion,1);
+   assert.equal((await save(7,1)).data.reorderVersion,1);
+   assert.equal((await save(6,0)).status,409);
+   const cashierView=await request(cashier,tenant,cashScope,path);
+   assert.equal(cashierView.data.lowStock,true);assert.equal(cashierView.data.quantity,7);
+   const cleared=await save(null,1);assert.equal(cleared.status,200);assert.equal(cleared.data.lowStock,false);
+   assert.equal((await request(owner,tenant,siblingScope,path)).data.reorderLevel,5);
+   assert.equal((await request(owner,tenant,cashScope,path)).data.reorderVersion,2);
+   await assert.rejects(()=>sql`select * from auth.stock_reorder_levels`.execute(db),{code:'42501'});
+  });
+  await t.test('opening-stock import previews without writes, rolls back a changed batch and replays exactly once',async()=>{
+   const p=await details(owner,tenant,scope,product),first=p.variants[0],second=p.variants[1];
+   const siblingScope={shopId:shop,branchId:sibling};
+   const newBranch=await location(owner,tenant,'branch',shop,'IMPORT'),importScope={shopId:shop,branchId:newBranch};
+   const csv=`sku,quantity\n${first.sku},2\n${second.sku},4`;
+   const stockPath=v=>'/stock/products/'+p.id+'/variants/'+v.id;
+   const read=(v,where)=>request(owner,tenant,where,stockPath(v));
+   const send=(b,where=importScope,actor=owner)=>request(actor,tenant,where,'/stock/opening-import',b);
+   const preview={csv,mode:'preview',batchId:randomUUID()};
+   assert.equal((await send(preview,cashScope,cashier)).status,403);
+   const invalid=await send({...preview,csv:`${csv}\n${first.sku.toLowerCase()},1\nMISSING-SKU,2`});
+   assert.equal(invalid.status,200);assert.deepEqual(invalid.data.issues.map(x=>x.line),[4,5]);assert.equal(invalid.data.reviewKey,null);
+   const before=await send(preview,siblingScope);
+   assert.equal(before.status,200);assert.equal(before.data.applied,false);assert.equal((await read(first,siblingScope)).data.version,0);
+   assert.equal((await request(owner,tenant,siblingScope,stockPath(second),{kind:'opening',amount:1,expectedVersion:0,reason:'Intervening stock',requestId:randomUUID()})).status,200);
+   assert.equal((await send({...preview,mode:'apply',reviewKey:before.data.reviewKey},siblingScope)).status,409);
+   assert.equal((await read(first,siblingScope)).data.version,0);
+   const ready=await send(preview);assert.equal(ready.data.issues.length,0);
+   assert.equal((await send({...preview,mode:'apply'})).status,400);
+   const apply={...preview,mode:'apply',reviewKey:ready.data.reviewKey};
+   assert.equal((await send(apply)).data.applied,true);
+   assert.equal((await send(apply)).data.applied,true);
+   assert.equal((await send({...apply,csv:csv.replace(',4',',5')})).status,409);
+   assert.equal((await read(first,importScope)).data.quantity,2);
+   const last=await read(second,importScope);assert.equal(last.data.quantity,4);assert.equal(last.data.history.length,1);
   });
   await t.test('SKU/barcode search, metadata filters and bounded pagination',async()=>{
    for(const search of ['TEE-S-RED','000123','BLUE','Cotton']){const r=await request(owner,tenant,{...scope,search});assert.equal(r.status,200);assert.equal(r.data.total,1);}
@@ -163,7 +209,7 @@ test('catalogue HTTP, PostgreSQL RLS, precision, images and owner/cashier author
   for(const [tenant,id] of images)await removeUncommittedImage(tenant,id).catch(()=>{});
   for(const tenant of tenants)await admin.transaction().execute(async trx=>{
    await sql`update public.products set image_id=null where tenant_id=${tenant}::uuid`.execute(trx);
-   for(const table of ['auth.branch_stock_events','auth.branch_stock','auth.catalogue_events','public.product_images','public.variant_barcodes','public.catalogue_prices','public.product_variants','public.product_shops','public.products','public.categories','public.brands','auth.access_events','public.membership_sessions','public.membership_roles','public.membership_scopes','public.branches','public.shops','public.memberships','public.roles'])await sql`delete from ${sql.table(table)} where tenant_id=${tenant}::uuid`.execute(trx);
+   for(const table of ['auth.stock_reorder_levels','auth.branch_stock_events','auth.branch_stock','auth.catalogue_events','public.product_images','public.variant_barcodes','public.catalogue_prices','public.product_variants','public.product_shops','public.products','public.categories','public.brands','auth.access_events','public.membership_sessions','public.membership_roles','public.membership_scopes','public.branches','public.shops','public.memberships','public.roles'])await sql`delete from ${sql.table(table)} where tenant_id=${tenant}::uuid`.execute(trx);
    await sql`delete from public.tenants where id=${tenant}::uuid`.execute(trx);
   });
   for(const a of accounts){await sql`delete from auth.password_resets where identity_id=${a.id}::uuid`.execute(admin);await sql`delete from auth.identity_sessions where identity_id=${a.id}::uuid`.execute(admin);await sql`delete from auth.identity_accounts where id=${a.id}::uuid`.execute(admin);}

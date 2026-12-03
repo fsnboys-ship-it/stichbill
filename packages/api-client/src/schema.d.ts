@@ -404,6 +404,39 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/stock/{tenant}/products/{productId}/variants/{variantId}/reorder-level": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["branch_stock_reorder_level"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/stock/{tenant}/opening-import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Previews or atomically posts opening quantities for existing SKUs. No catalogue records are created. */
+        post: operations["branch_opening_stock_import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1653,6 +1686,132 @@ export interface operations {
                 content?: never;
             };
             /** @description Stale version, conflicting request ID or invalid resulting quantity */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stock service unavailable; retry mutations with the same request ID */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    branch_stock_reorder_level: {
+        parameters: {
+            query: {
+                shopId: string;
+                branchId: string;
+            };
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                tenant: string;
+                productId: string;
+                variantId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    level: number | null;
+                    expectedVersion: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Versioned reorder level saved; null clears it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid stock inputs or branch */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorised branch or operation */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Reorder level changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stock service unavailable; retry mutations with the same request ID */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    branch_opening_stock_import: {
+        parameters: {
+            query: {
+                shopId: string;
+                branchId: string;
+            };
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                tenant: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    csv: string;
+                    /** @enum {string} */
+                    mode: "preview" | "apply";
+                    /** Format: uuid */
+                    batchId: string;
+                    reviewKey?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Preview with row results, or import confirmed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid stock inputs or branch */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorised branch or operation */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Changed stock or conflicting batch; no new rows committed */
             409: {
                 headers: {
                     [name: string]: unknown;
