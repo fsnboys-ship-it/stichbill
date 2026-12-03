@@ -1,3 +1,4 @@
+import { posHoldRoutes } from "../pos/holds.js";
 import { posRoutes } from "../pos/routes.js";
 import { catalogueCsvRoute } from "../catalogue/csv-preview.js";
 import { openingImportRoute } from "../stock/import.js";
@@ -61,6 +62,7 @@ function configureAuthRoutes(server: FastifyInstance, db: Kysely<Database>, deli
   catalogueCsvRoute(server, db, session);
   stockRoutes(server, db, session);
   posRoutes(server, db, session);
+  posHoldRoutes(server, db, session);
   openingImportRoute(server, db, session);
   const rotate = (reply: FastifyReply, value: string) => {
     const csrf = secret();

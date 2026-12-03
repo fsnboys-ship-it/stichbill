@@ -79,6 +79,16 @@ test('mobile catalogue form components, images, variants, persistence and cashie
   await catalogue.getByLabel('Quantity for COTTON-S-RED',{exact:true}).fill('2');
   await catalogue.getByRole('button',{name:'Preview cart total',exact:true}).click();
   await expect(catalogue.getByText('Catalogue subtotal: ₹199.00 for 2 items. No invoice issued.',{exact:true})).toBeVisible();
+  await catalogue.getByLabel('Cart label',{exact:true}).fill('Counter 2');
+  await catalogue.getByRole('button',{name:'Hold cart',exact:true}).click();
+  await expect(catalogue.getByText('Cart held. Stock was not reserved.',{exact:true})).toBeVisible();
+  await catalogue.getByRole('button',{name:'Clear current preview',exact:true}).click();
+  await catalogue.getByRole('button',{name:'Load held carts',exact:true}).click();
+  await catalogue.getByRole('button',{name:'Resume Counter 2',exact:true}).click();
+  await expect(catalogue.getByLabel('Quantity for COTTON-S-RED',{exact:true})).toHaveValue('2');
+  await catalogue.getByRole('button',{name:'Discard held cart',exact:true}).click();
+  await catalogue.getByRole('button',{name:'Confirm discard',exact:true}).click();
+  await expect(catalogue.getByText('Held cart discarded.',{exact:true})).toBeVisible();
   await catalogue.getByLabel('Product image',{exact:true}).setInputFiles({name:'tiny.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64')});
   await expect(catalogue.getByRole('img',{name:'Cotton summer shirt'})).toBeVisible();
   await catalogue.getByRole('button',{name:'Edit variant COTTON-S-RED',exact:true}).click();const variant=catalogue.getByRole('form',{name:'Variant management'});await variant.getByLabel('Variant Cost price',{exact:true}).fill('49.000001');await variant.getByRole('button',{name:'Save variant',exact:true}).click();await expect(catalogue.getByText(/Cost ₹49.000001/)).toBeVisible();
@@ -113,7 +123,7 @@ test('mobile catalogue form components, images, variants, persistence and cashie
    for(const{tenant_id:tenant}of tenants){
     const images=(await db.query('SELECT id FROM public.product_images WHERE tenant_id=$1',[tenant])).rows;for(const image of images)await removeUncommittedImage(tenant,image.id).catch(()=>{});
     await db.query('BEGIN');await db.query('UPDATE public.products SET image_id=NULL WHERE tenant_id=$1',[tenant]);
-    for(const table of ['auth.catalogue_csv_batches','auth.stock_reorder_levels','auth.branch_stock_events','auth.branch_stock','auth.catalogue_events','public.product_images','public.variant_barcodes','public.catalogue_prices','public.product_variants','public.product_shops','public.products','public.categories','public.brands','auth.access_events','public.membership_sessions','public.membership_roles','public.membership_scopes','public.branches','public.shops','public.memberships','public.roles'])await db.query(`DELETE FROM ${table} WHERE tenant_id=$1`,[tenant]);await db.query('DELETE FROM public.tenants WHERE id=$1',[tenant]);await db.query('COMMIT');
+    for(const table of ['auth.pos_hold_events','auth.pos_held_carts','auth.catalogue_csv_batches','auth.stock_reorder_levels','auth.branch_stock_events','auth.branch_stock','auth.catalogue_events','public.product_images','public.variant_barcodes','public.catalogue_prices','public.product_variants','public.product_shops','public.products','public.categories','public.brands','auth.access_events','public.membership_sessions','public.membership_roles','public.membership_scopes','public.branches','public.shops','public.memberships','public.roles'])await db.query(`DELETE FROM ${table} WHERE tenant_id=$1`,[tenant]);await db.query('DELETE FROM public.tenants WHERE id=$1',[tenant]);await db.query('COMMIT');
    }
    for(const address of [email,staffEmail]){const identities=(await db.query('SELECT id FROM auth.identity_accounts WHERE normalised_email=$1',[address])).rows;for(const{id}of identities){await db.query('DELETE FROM auth.password_resets WHERE identity_id=$1',[id]);await db.query('DELETE FROM auth.identity_sessions WHERE identity_id=$1',[id]);await db.query('DELETE FROM auth.identity_accounts WHERE id=$1',[id]);}}
   }finally{await db.end();}

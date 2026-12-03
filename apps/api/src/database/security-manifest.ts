@@ -184,3 +184,12 @@ export const catalogueCsvApplyFunctions = {
 export const catalogueCsvApplyTables = {
   catalogue_csv_batches: {schema:'auth', select:false, policy:'false'},
 };
+
+export const posHoldFunctions = {
+  pos_held_read: {args:'uuid, uuid', language:'plpgsql', volatility:'s', hash:'82cb04764a41987eb0a2d068eceaa3de8c01e9fa42c2e698d53598a2c13cd0ac'},
+  pos_held_command: {args:'uuid, uuid, uuid, text, integer, text, jsonb', language:'plpgsql', volatility:'v', hash:'dd38ca3c62ed0b3ee669148d6d376f769d2fb3179c91e3f05f882fcbde4d7335'},
+};
+export const posHoldTables = {
+  pos_held_carts: {schema:'auth', select:false, policy:'false'},
+  pos_hold_events: {schema:'auth', select:false, policy:'false'},
+};
