@@ -1839,6 +1839,102 @@
         }
       }
     },
+    "/api/v1/auth/catalogue/{tenant}/csv-apply": {
+      "post": {
+        "operationId": "catalogue_csv_apply",
+        "tags": [
+          "Product catalogue"
+        ],
+        "description": "Owner-only atomic create of new styles/variants for a reviewed CSV; exact retries are repeat-safe.",
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "shopId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "branchId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "csv": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32000
+                  },
+                  "batchId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "reviewKey": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                },
+                "required": [
+                  "csv",
+                  "batchId",
+                  "reviewKey"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved or replayed the original batch"
+          },
+          "400": {
+            "description": "Invalid file or review"
+          },
+          "403": {
+            "description": "Owner access required"
+          },
+          "409": {
+            "description": "Conflict; no new rows saved"
+          },
+          "503": {
+            "description": "Unconfirmed, retry with the same reviewed batch"
+          }
+        }
+      }
+    },
     "/api/v1/auth/stock/{tenant}/products/{productId}/variants/{variantId}": {
       "get": {
         "operationId": "branch_stock_read",

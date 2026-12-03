@@ -405,6 +405,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/catalogue/{tenant}/csv-apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Owner-only atomic create of new styles/variants for a reviewed CSV; exact retries are repeat-safe. */
+        post: operations["catalogue_csv_apply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/stock/{tenant}/products/{productId}/variants/{variantId}": {
         parameters: {
             query?: never;
@@ -1676,6 +1693,68 @@ export interface operations {
             };
             /** @description Owner access required */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    catalogue_csv_apply: {
+        parameters: {
+            query: {
+                shopId: string;
+                branchId?: string;
+            };
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                tenant: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    csv: string;
+                    /** Format: uuid */
+                    batchId: string;
+                    reviewKey: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Saved or replayed the original batch */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid file or review */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Owner access required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict; no new rows saved */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unconfirmed, retry with the same reviewed batch */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

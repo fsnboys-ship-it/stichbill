@@ -1,4 +1,4 @@
-import { catalogueCsvInput } from "./csv-preview.js";
+import { catalogueCsvApplyInput, catalogueCsvInput } from "./csv-preview.js";
 import {z} from 'zod';
 import type {OpenAPIObject} from '@nestjs/swagger';
 import {scopeInput,listInput,termInput,productFields,variantFields,imageInput} from './validation.js';
@@ -17,4 +17,9 @@ export function addCatalogueContract(document:OpenAPIObject){
  parameters:[tenant,...scope,{name:'X-CSRF-Token',in:'header',required:true,schema:{type:'string'}}],
  requestBody:{required:true,content:{'application/json':{schema:z.toJSONSchema(catalogueCsvInput) as never}}},
  responses:{200:{description:'Normalized preview rows with row-specific issues'},400:{description:'Invalid request'},403:{description:'Owner access required'}}}};
+ document.paths[prefix+'/csv-apply']={post:{operationId:'catalogue_csv_apply',tags:['Product catalogue'],
+ description:'Owner-only atomic create of new styles/variants for a reviewed CSV; exact retries are repeat-safe.',
+ parameters:[tenant,...scope,{name:'X-CSRF-Token',in:'header',required:true,schema:{type:'string'}}],
+ requestBody:{required:true,content:{'application/json':{schema:z.toJSONSchema(catalogueCsvApplyInput) as never}}},
+ responses:{200:{description:'Saved or replayed the original batch'},400:{description:'Invalid file or review'},403:{description:'Owner access required'},409:{description:'Conflict; no new rows saved'},503:{description:'Unconfirmed, retry with the same reviewed batch'}}}};
 }

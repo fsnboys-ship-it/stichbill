@@ -246,12 +246,37 @@ test('catalogue HTTP, PostgreSQL RLS, precision, images and owner/cashier author
    assert.equal(added.status,200);
    assert.equal((await lookup(cashier,cashScope,'TEE-S-RED')).data.matches.length,2);
   });
+  await t.test('catalogue CSV apply is owner-only, all-or-nothing and repeat-safe',async()=>{
+   const header='style_code,product_name,sku,size,colour,cost_price,selling_price,mrp,barcode';
+   const csv=header+'\nBATCH1,Import Shirt,BATCH-S,S,BLUE,12.50,50,70,000022\nBATCH1,Import Shirt,BATCH-L,L,BLUE,12.50,55,70,000023\nBATCH2,Import Trousers,BATCH-XL,XL,BLACK,14,65,90,';
+   const preview=(text,where=scope)=>request(owner,tenant,where,'/csv-preview',{csv:text});
+   const apply=(data,where=scope,actor=owner)=>request(actor,tenant,where,'/csv-apply',data);
+   const review=await preview(csv),reviewKey=review.data.reviewKey;
+   assert.equal(review.status,200);assert.equal(typeof reviewKey,'string');
+   const body={csv,reviewKey,batchId:randomUUID()};
+   assert.equal((await apply({...body,csv:csv.replaceAll('Import Shirt','Changed')})).status,409);
+   assert.equal((await apply(body,scope2)).status,409);
+   const cashierKey=(await preview(csv,cashScope)).data.reviewKey;
+   assert.equal((await apply({...body,reviewKey:cashierKey},cashScope,cashier)).status,403);
+   const saved=await apply(body);
+   assert.equal(saved.status,200);assert.deepEqual(saved.data,{saved:true,styles:2,variants:3,replayed:false});
+   assert.equal((await apply(body)).data.replayed,true);
+   const batch=(await request(owner,tenant,{...scope,search:'BATCH1'})).data.products[0];
+   assert.equal(batch.variants.length,2);assert.ok(batch.variants.some(v=>v.barcodes.includes('000022')));
+   const secondFile=header+'\nATOMIC1,First row,ATOMIC-ONE,S,RED,3,10,20,\nATOMIC2,Second row,ATOMIC-TWO,S,RED,3,10,20,';
+   const key2=(await preview(secondFile)).data.reviewKey;
+   const intervening=await request(owner,tenant,scope,'/products',make(scope,'ATOMIC2',[sampleVariant('UNRELATED-SKU','S','RED',['UNRELATED-BC'])]));
+   assert.equal(intervening.status,200);
+   assert.equal((await apply({csv:secondFile,reviewKey:key2,batchId:randomUUID()})).status,409);
+   assert.equal((await request(owner,tenant,{...scope,search:'ATOMIC1'})).data.total,0);
+   await assert.rejects(()=>sql`select * from auth.catalogue_csv_batches`.execute(db),{code:'42501'});
+  });
  }finally{
   await app.close();
   for(const [tenant,id] of images)await removeUncommittedImage(tenant,id).catch(()=>{});
   for(const tenant of tenants)await admin.transaction().execute(async trx=>{
    await sql`update public.products set image_id=null where tenant_id=${tenant}::uuid`.execute(trx);
-   for(const table of ['auth.stock_reorder_levels','auth.branch_stock_events','auth.branch_stock','auth.catalogue_events','public.product_images','public.variant_barcodes','public.catalogue_prices','public.product_variants','public.product_shops','public.products','public.categories','public.brands','auth.access_events','public.membership_sessions','public.membership_roles','public.membership_scopes','public.branches','public.shops','public.memberships','public.roles'])await sql`delete from ${sql.table(table)} where tenant_id=${tenant}::uuid`.execute(trx);
+   for(const table of ['auth.catalogue_csv_batches','auth.stock_reorder_levels','auth.branch_stock_events','auth.branch_stock','auth.catalogue_events','public.product_images','public.variant_barcodes','public.catalogue_prices','public.product_variants','public.product_shops','public.products','public.categories','public.brands','auth.access_events','public.membership_sessions','public.membership_roles','public.membership_scopes','public.branches','public.shops','public.memberships','public.roles'])await sql`delete from ${sql.table(table)} where tenant_id=${tenant}::uuid`.execute(trx);
    await sql`delete from public.tenants where id=${tenant}::uuid`.execute(trx);
   });
   for(const a of accounts){await sql`delete from auth.password_resets where identity_id=${a.id}::uuid`.execute(admin);await sql`delete from auth.identity_sessions where identity_id=${a.id}::uuid`.execute(admin);await sql`delete from auth.identity_accounts where id=${a.id}::uuid`.execute(admin);}

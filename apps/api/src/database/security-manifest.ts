@@ -177,3 +177,10 @@ export const catalogueCsvFunctions = {
 export const posPreviewFunctions = {
   pos_preview_variants: {args:'uuid, text, uuid[]', language:'plpgsql', volatility:'s', hash:'f7d18f2a37b18be156a0a4f2e78e42d8ef895f5a2f04c03010b542f919be8ab4'},
 };
+
+export const catalogueCsvApplyFunctions = {
+  catalogue_csv_apply: {args:'uuid, uuid, jsonb', language:'plpgsql', volatility:'v', hash:'4ccd059318a01b7964ad74e409a16d6ec2a9d4364de9617948435912fe11fd2c'},
+};
+export const catalogueCsvApplyTables = {
+  catalogue_csv_batches: {schema:'auth', select:false, policy:'false'},
+};
