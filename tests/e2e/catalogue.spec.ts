@@ -63,6 +63,8 @@ test('mobile catalogue form components, images, variants, persistence and cashie
   await catalogue.getByRole('button',{name:'Use example CSV',exact:true}).click();
   await catalogue.getByRole('button',{name:'Check catalogue file',exact:true}).click();
   await expect(catalogue.getByText('No issues found. Nothing was saved.',{exact:true})).toBeVisible();
+  await catalogue.getByRole('button',{name:'Create styles and variants',exact:true}).click();
+  await expect(catalogue.getByText('Created 1 style and 1 variant.',{exact:true})).toBeVisible();
   await catalogue.getByRole('button',{name:'Barcode label for COTTON-S-RED',exact:true}).click();
   const label=page.getByRole('dialog',{name:'Variant barcode label'});
   await expect(label.getByRole('img',{name:'Barcode 00001234',exact:true})).toBeVisible();
@@ -111,7 +113,7 @@ test('mobile catalogue form components, images, variants, persistence and cashie
    for(const{tenant_id:tenant}of tenants){
     const images=(await db.query('SELECT id FROM public.product_images WHERE tenant_id=$1',[tenant])).rows;for(const image of images)await removeUncommittedImage(tenant,image.id).catch(()=>{});
     await db.query('BEGIN');await db.query('UPDATE public.products SET image_id=NULL WHERE tenant_id=$1',[tenant]);
-    for(const table of ['auth.stock_reorder_levels','auth.branch_stock_events','auth.branch_stock','auth.catalogue_events','public.product_images','public.variant_barcodes','public.catalogue_prices','public.product_variants','public.product_shops','public.products','public.categories','public.brands','auth.access_events','public.membership_sessions','public.membership_roles','public.membership_scopes','public.branches','public.shops','public.memberships','public.roles'])await db.query(`DELETE FROM ${table} WHERE tenant_id=$1`,[tenant]);await db.query('DELETE FROM public.tenants WHERE id=$1',[tenant]);await db.query('COMMIT');
+    for(const table of ['auth.catalogue_csv_batches','auth.stock_reorder_levels','auth.branch_stock_events','auth.branch_stock','auth.catalogue_events','public.product_images','public.variant_barcodes','public.catalogue_prices','public.product_variants','public.product_shops','public.products','public.categories','public.brands','auth.access_events','public.membership_sessions','public.membership_roles','public.membership_scopes','public.branches','public.shops','public.memberships','public.roles'])await db.query(`DELETE FROM ${table} WHERE tenant_id=$1`,[tenant]);await db.query('DELETE FROM public.tenants WHERE id=$1',[tenant]);await db.query('COMMIT');
    }
    for(const address of [email,staffEmail]){const identities=(await db.query('SELECT id FROM auth.identity_accounts WHERE normalised_email=$1',[address])).rows;for(const{id}of identities){await db.query('DELETE FROM auth.password_resets WHERE identity_id=$1',[id]);await db.query('DELETE FROM auth.identity_sessions WHERE identity_id=$1',[id]);await db.query('DELETE FROM auth.identity_accounts WHERE id=$1',[id]);}}
   }finally{await db.end();}

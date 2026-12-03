@@ -10,9 +10,10 @@ style’s rows should share its name and introduce distinct size/colour pairs.
 Decimal prices and leading barcode zeroes are retained. Existing and reserved
 identifiers are checked across the owner's business, not just its selected shop.
 
-This is a dry run only. It neither creates products nor reserves identifiers;
-create products through the regular catalogue editor while batch apply is
-pending. Opening stock for existing SKUs has a separate preview-and-apply flow.
+Preview neither creates products nor reserves identifiers. After reviewing a clean
+file, choose **Create styles and variants** to save it atomically. Any conflict
+found while saving rejects the complete batch. If the response is lost, retry the
+same reviewed batch without changing the file. Opening stock is separate.
 
 ## Print an existing variant barcode
 

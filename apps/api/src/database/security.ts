@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { sql, type Kysely } from 'kysely';
 import type { Database } from './connection.js';
-import { functionHashes, authFunctions, organisationFunctions, catalogueFunctions, catalogueTables, stockFunctions, stockTables, stockLevelFunctions, stockLevelTables, catalogueCsvFunctions, posPreviewFunctions } from './security-manifest.js';
+import { functionHashes, authFunctions, organisationFunctions, catalogueFunctions, catalogueTables, stockFunctions, stockTables, stockLevelFunctions, stockLevelTables, catalogueCsvFunctions, posPreviewFunctions, catalogueCsvApplyFunctions, catalogueCsvApplyTables } from './security-manifest.js';
 
 export const tenantTables = ['tenants','memberships','shops','branches','roles','membership_roles','membership_scopes','membership_sessions'];
 type Grant = { role: string; privilege: string; grantable: boolean; grantor: string };
@@ -103,7 +103,9 @@ export function validateSecurity(s: Snapshot, mode: 'provision'|'ready', expecte
   requireSafe(mode!=='ready' || hasCatalogueCsv,'catalogue CSV preview migration missing');
   const hasPosPreview=s.functions.some(f=>f.schema==='auth' && f.name==='pos_preview_variants');
   requireSafe(mode!=='ready' || hasPosPreview,'POS preview migration missing');
-  const retailTables: typeof catalogueTables = {...(hasCatalogue?catalogueTables:{}),...(hasStock?stockTables:{}),...(hasStockLevels?stockLevelTables:{})};
+  const hasCatalogueApply=s.relations.some(t=>t.schema==='auth' && t.name==='catalogue_csv_batches');
+  requireSafe(mode!=='ready' || hasCatalogueApply,'catalogue CSV apply migration missing');
+  const retailTables: typeof catalogueTables = {...(hasCatalogue?catalogueTables:{}),...(hasStock?stockTables:{}),...(hasStockLevels?stockLevelTables:{}),...(hasCatalogueApply?catalogueCsvApplyTables:{})};
   const hasOrganisation=s.relations.some(t=>t.schema==='auth' && t.name==='access_events');
   requireSafe(mode!=='ready' || hasOrganisation,'organisation migration missing');
   const hasAuth=s.relations.some(t=>t.schema==='auth' && t.name==='password_resets');
@@ -131,10 +133,10 @@ export function validateSecurity(s: Snapshot, mode: 'provision'|'ready', expecte
     requireSafe(admin?.command==='*' && admin.permissive && admin.roles.length===1 && admin.roles[0]===migrator && admin.using==='true' && admin.check==='true','catalogue maintenance policy');
     requireSafe(read?.command==='r' && read.permissive && read.roles.length===1 && read.roles[0]===runtime && read.check===null && normal(read.using)===normal(contract.policy),'catalogue runtime policy');
   }
-  requireSafe(s.functions.length===3+(hasCatalogue?Object.keys(catalogueFunctions).length:0)+(hasCatalogueCsv?Object.keys(catalogueCsvFunctions).length:0)+(hasPosPreview?Object.keys(posPreviewFunctions).length:0)+(hasStock?Object.keys(stockFunctions).length:0)+(hasStockLevels?Object.keys(stockLevelFunctions).length:0)+(hasOrganisation?Object.keys(organisationFunctions).length:0)+(hasAuth?Object.keys(authFunctions).length:0),'function allowlist');
+  requireSafe(s.functions.length===3+(hasCatalogue?Object.keys(catalogueFunctions).length:0)+(hasCatalogueCsv?Object.keys(catalogueCsvFunctions).length:0)+(hasCatalogueApply?Object.keys(catalogueCsvApplyFunctions).length:0)+(hasPosPreview?Object.keys(posPreviewFunctions).length:0)+(hasStock?Object.keys(stockFunctions).length:0)+(hasStockLevels?Object.keys(stockLevelFunctions).length:0)+(hasOrganisation?Object.keys(organisationFunctions).length:0)+(hasAuth?Object.keys(authFunctions).length:0),'function allowlist');
   const signatures:Record<string,string>={resolve_context:'text, uuid',can_access:'uuid, uuid, uuid',is_owner:'uuid'};
   for(const f of s.functions) {
-    const extra = hasAuth ? ({...authFunctions,...(hasOrganisation?organisationFunctions:{}),...(hasCatalogue?catalogueFunctions:{}),...(hasCatalogueCsv?catalogueCsvFunctions:{}),...(hasPosPreview?posPreviewFunctions:{}),...(hasStock?stockFunctions:{}),...(hasStockLevels?stockLevelFunctions:{})} as Record<string,{args:string;language:string;volatility:string;hash:string}>)[f.name] : undefined;
+    const extra = hasAuth ? ({...authFunctions,...(hasOrganisation?organisationFunctions:{}),...(hasCatalogue?catalogueFunctions:{}),...(hasCatalogueCsv?catalogueCsvFunctions:{}),...(hasCatalogueApply?catalogueCsvApplyFunctions:{}),...(hasPosPreview?posPreviewFunctions:{}),...(hasStock?stockFunctions:{}),...(hasStockLevels?stockLevelFunctions:{})} as Record<string,{args:string;language:string;volatility:string;hash:string}>)[f.name] : undefined;
     requireSafe(f.schema==='auth' && f.owner===migrator && f.definer && f.language===(extra?.language ?? 'sql') && f.volatility===(extra?.volatility ?? 's') && f.args===(extra?.args ?? signatures[f.name]) && JSON.stringify(f.settings)===JSON.stringify(['search_path=pg_catalog']) && createHash('sha256').update(f.body).digest('hex')===(extra?.hash ?? functionHashes[f.name]) && aclMatches(f.acl,migrator,{[runtime]:['EXECUTE']}) && f.executable,'function definition or ACL');
   }
   // Provisioning accepts the exact immutable legacy baseline for the forward migration.
