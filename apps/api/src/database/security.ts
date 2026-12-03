@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { sql, type Kysely } from 'kysely';
 import type { Database } from './connection.js';
-import { functionHashes, authFunctions, organisationFunctions, catalogueFunctions, catalogueTables } from './security-manifest.js';
+import { functionHashes, authFunctions, organisationFunctions, catalogueFunctions, catalogueTables, stockFunctions, stockTables } from './security-manifest.js';
 
 export const tenantTables = ['tenants','memberships','shops','branches','roles','membership_roles','membership_scopes','membership_sessions'];
 type Grant = { role: string; privilege: string; grantable: boolean; grantor: string };
@@ -95,37 +95,40 @@ export function validateSecurity(s: Snapshot, mode: 'provision'|'ready', expecte
   }
   const hasCatalogue=s.relations.some(t=>t.schema==='public' && t.name==='products');
   requireSafe(mode!=='ready' || hasCatalogue,'catalogue migration missing');
+  const hasStock=s.relations.some(t=>t.schema==='auth' && (t.name==='branch_stock' || t.name==='branch_stock_events'));
+  requireSafe(mode!=='ready' || hasStock,'branch stock migration missing');
+  const retailTables: typeof catalogueTables = {...(hasCatalogue?catalogueTables:{}),...(hasStock?stockTables:{})};
   const hasOrganisation=s.relations.some(t=>t.schema==='auth' && t.name==='access_events');
   requireSafe(mode!=='ready' || hasOrganisation,'organisation migration missing');
   const hasAuth=s.relations.some(t=>t.schema==='auth' && t.name==='password_resets');
   requireSafe(mode!=='ready' || hasAuth,'authentication migration missing');
-  const expectedTables=[...(hasCatalogue?Object.entries(catalogueTables).map(([name,t])=>`${t.schema}.${name}`):[]),...(hasOrganisation?['auth.access_events']:[]),...(hasAuth?['auth.password_resets','auth.attempt_buckets']:[]),...tenantTables.map(t=>`public.${t}`),'public.migration_history','auth.identity_accounts','auth.identity_sessions'];
+  const expectedTables=[...Object.entries(retailTables).map(([name,t])=>`${t.schema}.${name}`),...(hasOrganisation?['auth.access_events']:[]),...(hasAuth?['auth.password_resets','auth.attempt_buckets']:[]),...tenantTables.map(t=>`public.${t}`),'public.migration_history','auth.identity_accounts','auth.identity_sessions'];
   const tables=s.relations.filter(t=>t.kind==='r');
   requireSafe(tables.length===expectedTables.length && tables.every(t=>expectedTables.includes(`${t.schema}.${t.name}`)),'protected table set');
   requireSafe(s.schemas.length===2 && s.relations.every(r=>r.owner===migrator && ['r','i'].includes(r.kind)),'object ownership or kind');
   for(const table of tables) {
-    const catalogue=hasCatalogue && catalogueTables[table.name]?.schema===table.schema ? catalogueTables[table.name] : undefined;
+    const catalogue=retailTables[table.name]?.schema===table.schema ? retailTables[table.name] : undefined;
     const scoped=table.schema==='public' && tenantTables.includes(table.name);
     requireSafe(aclMatches(table.acl,migrator,(scoped || catalogue?.select)?{[runtime]:['SELECT']}:{}) && !table.columnAcl,'table or column ACL');
     requireSafe(!(scoped || catalogue) || (table.rls && table.force),'FORCE RLS');
   }
-  requireSafe(s.policies.length===(tenantTables.length+(hasCatalogue?Object.keys(catalogueTables).length:0))*2,'policy count');
+  requireSafe(s.policies.length===(tenantTables.length+Object.keys(retailTables).length)*2,'policy count');
   for(const table of tenantTables) {
     const admin=s.policies.find(p=>p.table===table && p.name==='migration_access');
     const read=s.policies.find(p=>p.table===table && p.name==='runtime_read');
     requireSafe(admin?.command==='*' && admin.permissive && admin.roles.length===1 && admin.roles[0]===migrator && admin.using==='true' && admin.check==='true','maintenance policy');
     requireSafe(read?.command==='r' && read.permissive && read.roles.length===1 && read.roles[0]===runtime && read.check===null && normal(read.using)===normal(readExpressions[table]!),'runtime policy');
   }
-  if(hasCatalogue)for(const [table,contract] of Object.entries(catalogueTables)){
+  for(const [table,contract] of Object.entries(retailTables)){
     const admin=s.policies.find(p=>p.table===table && p.name==='migration_access');
     const read=s.policies.find(p=>p.table===table && p.name==='runtime_read');
     requireSafe(admin?.command==='*' && admin.permissive && admin.roles.length===1 && admin.roles[0]===migrator && admin.using==='true' && admin.check==='true','catalogue maintenance policy');
     requireSafe(read?.command==='r' && read.permissive && read.roles.length===1 && read.roles[0]===runtime && read.check===null && normal(read.using)===normal(contract.policy),'catalogue runtime policy');
   }
-  requireSafe(s.functions.length===3+(hasCatalogue?Object.keys(catalogueFunctions).length:0)+(hasOrganisation?Object.keys(organisationFunctions).length:0)+(hasAuth?Object.keys(authFunctions).length:0),'function allowlist');
+  requireSafe(s.functions.length===3+(hasCatalogue?Object.keys(catalogueFunctions).length:0)+(hasStock?Object.keys(stockFunctions).length:0)+(hasOrganisation?Object.keys(organisationFunctions).length:0)+(hasAuth?Object.keys(authFunctions).length:0),'function allowlist');
   const signatures:Record<string,string>={resolve_context:'text, uuid',can_access:'uuid, uuid, uuid',is_owner:'uuid'};
   for(const f of s.functions) {
-    const extra = hasAuth ? ({...authFunctions,...(hasOrganisation?organisationFunctions:{}),...(hasCatalogue?catalogueFunctions:{})} as Record<string,{args:string;language:string;volatility:string;hash:string}>)[f.name] : undefined;
+    const extra = hasAuth ? ({...authFunctions,...(hasOrganisation?organisationFunctions:{}),...(hasCatalogue?catalogueFunctions:{}),...(hasStock?stockFunctions:{})} as Record<string,{args:string;language:string;volatility:string;hash:string}>)[f.name] : undefined;
     requireSafe(f.schema==='auth' && f.owner===migrator && f.definer && f.language===(extra?.language ?? 'sql') && f.volatility===(extra?.volatility ?? 's') && f.args===(extra?.args ?? signatures[f.name]) && JSON.stringify(f.settings)===JSON.stringify(['search_path=pg_catalog']) && createHash('sha256').update(f.body).digest('hex')===(extra?.hash ?? functionHashes[f.name]) && aclMatches(f.acl,migrator,{[runtime]:['EXECUTE']}) && f.executable,'function definition or ACL');
   }
   // Provisioning accepts the exact immutable legacy baseline for the forward migration.

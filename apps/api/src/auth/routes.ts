@@ -1,3 +1,4 @@
+import { stockRoutes } from "../stock/routes.js";
 import { catalogueRoutes } from '../catalogue/routes.js';
 import { organisationRoutes } from '../organisation/routes.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -54,6 +55,7 @@ function configureAuthRoutes(server: FastifyInstance, db: Kysely<Database>, deli
   });
   organisationRoutes(server, db, session);
   catalogueRoutes(server, db, session);
+  stockRoutes(server, db, session);
   const rotate = (reply: FastifyReply, value: string) => {
     const csrf = secret();
     reply.header('Set-Cookie', [cookie('__Host-stich-session', value, 28800), cookie('__Host-stich-csrf', csrf, 28800)]);
