@@ -15,7 +15,7 @@ export function Catalogue({tenant,csrf}:{tenant:string;csrf:string}){
   const controller=new AbortController();
   void fetch(`/api/v1/auth/organisation/${tenant}`,{signal:controller.signal}).then(async response=>{
    if(!response.ok)throw new Error('Sign in again to load your shops.');const value=await response.json() as Organisation;
-   if(controller.signal.aborted)return;setOrg(value);const first=value.shops.find(s=>s.active);setShop(first?.id??'');setBranch(value.owner?'':value.branches.find(b=>b.active&&b.shop_id===first?.id)?.id??'');setLoading(!!first);
+   if(controller.signal.aborted)return;setOrg(value);const first=value.shops.find(s=>s.active);setShop(first?.id??'');setBranch(value.owner?'':value.branches.find(b=>b.active&&b.shop_id===first?.id)?.id??'');setLoading(!!first);setRevision(n=>n+1);
   }).catch(error=>{if(!controller.signal.aborted){setError(String(error));setLoading(false);}});
   return()=>controller.abort();
  },[tenant,orgRevision]);
