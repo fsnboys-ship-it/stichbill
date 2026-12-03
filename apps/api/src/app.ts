@@ -1,3 +1,4 @@
+import { addPosContract } from "./pos/contract.js";
 import { addStockContract } from "./stock/contract.js";
 import 'reflect-metadata';
 import { Module, type DynamicModule } from '@nestjs/common';
@@ -29,6 +30,7 @@ export async function createApp(config: AppConfig, options: { probe?: () => Prom
   addAuthContract(document);
   addCatalogueContract(document);
   addStockContract(document);
+  addPosContract(document);
   SwaggerModule.setup('api/docs', app, document);
   return { app, document };
 }

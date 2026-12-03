@@ -22,7 +22,7 @@ test('catalogue HTTP, PostgreSQL RLS, precision, images and owner/cashier author
  async function account(){const email=randomUUID()+'@example.test',token=secret();await sql`select auth.register_owner(${email},${encoded},${digest(token)})`.execute(db);const id=(await sql`select id from auth.identity_accounts where normalised_email=${email}`.execute(admin)).rows[0].id;const a={email,token,id,csrf:secret(),ip:'127.'+[...randomBytes(3)].join('.')};accounts.push(a);return a;}
  async function onboard(a){const tenant=(await sql`select auth.onboard(${digest(a.token)},'Synthetic catalogue business','Owner') as id`.execute(db)).rows[0].id;tenants.push(tenant);return tenant;}
  const location=(a,tenant,kind,shop,code)=>withTenantContext(db,a.token,tenant,async trx=>(await sql`select auth.save_location(${tenant}::uuid,${kind},null,${shop}::uuid,${code},${'Location '+code},'Test address','Test contact',true) as id`.execute(trx)).rows[0].id);
- async function request(a,tenant,scope,path='',body,headers={}){const query=new URLSearchParams(scope);const route=path.startsWith('/stock/')?'stock':'catalogue';if(route==='stock')path=path.slice(6);const r=await app.inject({remoteAddress:a.ip,method:body===undefined?'GET':'POST',url:`/api/v1/auth/${route}/${tenant}${path}?${query}`,headers:{origin:'http://127.0.0.1:5173',cookie:`__Host-stich-session=${a.token}; __Host-stich-csrf=${a.csrf}`,'x-csrf-token':a.csrf,...headers},...(body===undefined?{}:{payload:body})});return{status:r.statusCode,data:r.headers['content-type']?.includes('json')?r.json():null,response:r};}
+ async function request(a,tenant,scope,path='',body,headers={}){const query=new URLSearchParams(scope);const route=path.startsWith('/stock/')?'stock':path.startsWith('/pos/')?'pos':'catalogue';if(route!=='catalogue')path=path.slice(route.length+1);const r=await app.inject({remoteAddress:a.ip,method:body===undefined?'GET':'POST',url:`/api/v1/auth/${route}/${tenant}${path}?${query}`,headers:{origin:'http://127.0.0.1:5173',cookie:`__Host-stich-session=${a.token}; __Host-stich-csrf=${a.csrf}`,'x-csrf-token':a.csrf,...headers},...(body===undefined?{}:{payload:body})});return{status:r.statusCode,data:r.headers['content-type']?.includes('json')?r.json():null,response:r};}
  const details=async(a,tenant,scope,id)=>(await request(a,tenant,scope,'/products/'+id)).data.products[0];
  const make=(scope,style,variants=[sampleVariant()])=>({id:null,version:null,styleCode:style,name:'Cotton shirt',description:'A real catalogue record',categoryId:null,brandId:null,hsnCode:'6205',active:true,shopIds:[scope.shopId],variants});
  try{
@@ -214,6 +214,37 @@ test('catalogue HTTP, PostgreSQL RLS, precision, images and owner/cashier author
    const audit=(await sql`select count(*)::int as n from auth.catalogue_events where tenant_id=${tenant}::uuid and before_data is not null`.execute(admin)).rows[0].n;assert.ok(audit>=5);
    await assert.rejects(()=>sql`insert into auth.catalogue_events(tenant_id,actor_id,entity_kind,entity_id,after_data) values(${tenant}::uuid,${owner.id}::uuid,'product',${product}::uuid,'{}')`.execute(db),{code:'42501'});
    await probeDatabase(db);
+  });
+  await t.test('POS previews exact codes and current selling price without reserving stock',async()=>{
+   const lookup=(a,where,code)=>request(a,tenant,{...where,code},'/pos/lookup');
+   const cart=(a,where,body,headers)=>request(a,tenant,where,'/pos/preview',body,headers);
+   const p=await details(owner,tenant,scope,product),variant=p.variants.find(v=>v.sku==='TEE-S-RED');
+   const alias=(await lookup(cashier,cashScope,'NEW-PRIMARY')).data.matches;
+   assert.equal(alias.length,1);assert.equal(alias[0].variantId,variant.id);assert.equal(alias[0].unitPrice,'99.123456');
+   assert.equal((await lookup(cashier,cashScope,'new-primary')).data.matches.length,0);
+   assert.equal((await lookup(cashier,cashScope,'tee-s-red')).data.matches[0].variantId,variant.id);
+   assert.equal((await lookup(cashier,cashScope,'TEE-S')).data.matches.length,0);
+   assert.equal((await lookup(cashier,cashScope,'HIDDEN-S')).data.matches.length,0);
+   assert.equal((await lookup(cashier,{shopId:shop,branchId:sibling},variant.sku)).status,403);
+   assert.equal((await lookup(cashier,scope,variant.sku)).status,400);
+   const one={variantId:variant.id,quantity:2},body={lines:[one]};
+   assert.equal((await cart(cashier,cashScope,{lines:[{...one,unitPrice:'0.01'}]})).status,400);
+   assert.equal((await cart(cashier,cashScope,{lines:[one,one]})).status,400);
+   assert.equal((await cart(cashier,cashScope,body,{'x-csrf-token':''})).status,403);
+   const result=await cart(cashier,cashScope,body);
+   assert.equal(result.status,200);assert.equal(result.data.catalogueSubtotal,'198.246912');
+   assert.equal(result.data.invoiceIssued,false);assert.equal(result.data.stockReserved,false);
+   assert.equal(result.data.lines[0].available,7);assert.equal(result.data.lines[0].stockStatus,'enough');
+   assert.equal((await cart(cashier,cashScope,{lines:[{...one,quantity:8}]})).data.lines[0].stockStatus,'short');
+   const noRecord=await location(owner,tenant,'branch',shop,'POS-EMPTY');
+   assert.equal((await cart(owner,{shopId:shop,branchId:noRecord},body)).data.lines[0].stockStatus,'unrecorded');
+   const current=await request(owner,tenant,cashScope,'/stock/products/'+p.id+'/variants/'+variant.id);
+   assert.equal(current.data.quantity,7);assert.equal(current.data.version,3);
+   const outside=await details(foreign,other,foreignScope,foreignProduct);
+   assert.equal((await cart(cashier,cashScope,{lines:[{...one,variantId:outside.variants[0].id}]})).status,409);
+   const added=await request(owner,tenant,scope,'/products',make(scope,'COLLISION',[sampleVariant('POS-OTHER-S','S','OTHER',['TEE-S-RED'])]));
+   assert.equal(added.status,200);
+   assert.equal((await lookup(cashier,cashScope,'TEE-S-RED')).data.matches.length,2);
   });
  }finally{
   await app.close();

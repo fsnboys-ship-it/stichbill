@@ -2252,6 +2252,169 @@
           }
         }
       }
+    },
+    "/api/v1/auth/pos/{tenant}/lookup": {
+      "get": {
+        "operationId": "pos_variant_lookup",
+        "tags": [
+          "POS preview"
+        ],
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "shopId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "branchId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Active exact SKU/barcode matches and a branch stock snapshot"
+          },
+          "400": {
+            "description": "Invalid selection"
+          },
+          "403": {
+            "description": "Branch access required"
+          },
+          "503": {
+            "description": "Preview unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/pos/{tenant}/preview": {
+      "post": {
+        "operationId": "pos_cart_preview",
+        "tags": [
+          "POS preview"
+        ],
+        "description": "Read-only totals from current catalogue selling prices. No tax, payment, invoice, reservation or stock movement.",
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "shopId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "branchId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "lines": {
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "variantId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "quantity": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 2147483647
+                        }
+                      },
+                      "required": [
+                        "variantId",
+                        "quantity"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "lines"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Exact catalogue subtotal and per-variant branch stock warnings"
+          },
+          "400": {
+            "description": "Invalid selection"
+          },
+          "403": {
+            "description": "Branch access required"
+          },
+          "409": {
+            "description": "Variant no longer available"
+          },
+          "503": {
+            "description": "Preview unavailable"
+          }
+        }
+      }
     }
   },
   "info": {
