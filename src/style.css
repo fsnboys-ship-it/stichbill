@@ -58,6 +58,20 @@ aside button[aria-current] {
   background: #dfebaa;
   color: #173d37;
 }
+.section-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+.section-tabs button {
+  background: #e6ebe1;
+  color: #173d37;
+}
+.section-tabs button[aria-current] {
+  background: #204b43;
+  color: white;
+}
 main {
   width: 100%;
   max-width: 1580px;

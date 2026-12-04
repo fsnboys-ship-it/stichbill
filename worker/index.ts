@@ -20,6 +20,7 @@ import { exchange, post } from "./finance";
 import { master, state } from "./master";
 import { invoice, printDocument } from "./invoice";
 import { campaign, dispatch, webhook } from "./messages";
+import { listOutgoings, saveOutgoing, voidOutgoing } from "./outgoings";
 async function handle(r: Request, e: Env) {
   const url = new URL(r.url),
     path = url.pathname,
@@ -107,6 +108,23 @@ async function handle(r: Request, e: Env) {
   }
   if (path === "/api/state" && m === "GET")
     return json(await state(e, u, url.searchParams.get("branch")));
+  if (path === "/api/outgoings" && m === "GET")
+    return json(
+      await listOutgoings(
+        e,
+        u,
+        url.searchParams.get("branch") ?? "",
+        url.searchParams.get("kind") ?? "",
+      ),
+    );
+  if (path === "/api/outgoings" && m === "POST")
+    return json(await saveOutgoing(e, u, await r.json()));
+  if (
+    path.startsWith("/api/outgoings/") &&
+    path.endsWith("/void") &&
+    m === "POST"
+  )
+    return json(await voidOutgoing(e, u, z.uuid().parse(path.split("/")[3])));
   if (path === "/api/exchange" && m === "POST")
     return json(await exchange(e, u, await r.json()));
   if (path === "/api/branches-report" && m === "GET") {

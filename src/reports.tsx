@@ -6,7 +6,9 @@ const sum = (list: Row[], k: string) =>
 export function Reports({ s }: { s: State }) {
   const [products, set] = useState<Row[]>([]),
     [err, error] = useState(""),
-    [branches, list] = useState<Row[]>([]);
+    [branches, list] = useState<Row[]>([]),
+    [expenses, setExpenses] = useState<Row[]>([]),
+    [payroll, setPayroll] = useState<Row[]>([]);
   useEffect(() => {
     api("branches-report")
       .then(list)
@@ -14,6 +16,13 @@ export function Reports({ s }: { s: State }) {
     api("reports?branch=" + s.branch)
       .then(set)
       .catch((e) => error(e.message));
+    api("outgoings?branch=" + s.branch + "&kind=expense")
+      .then(setExpenses)
+      .catch((e) => error(e.message));
+    if (s.user.role === "owner")
+      api("outgoings?branch=" + s.branch + "&kind=payroll")
+        .then(setPayroll)
+        .catch((e) => error(e.message));
   }, [s]);
   const sales = s.docs.filter((x) =>
       ["sale", "return", "cancel"].includes(x.kind),
@@ -34,7 +43,7 @@ export function Reports({ s }: { s: State }) {
       SGST: v.sgst / 100,
       IGST: v.igst / 100,
     }));
-  const metrics = [
+  const metrics: [string, number][] = [
     [
       "Sales today",
       sum(
@@ -65,7 +74,25 @@ export function Reports({ s }: { s: State }) {
       ),
     ],
     ["Gross profit at recorded cost", sold - cost],
-  ] as const;
+    [
+      "Recorded expenses",
+      sum(
+        expenses.filter((x) => !x.voided),
+        "amount",
+      ),
+    ],
+    ...(s.user.role === "owner"
+      ? [
+          [
+            "Salary payments",
+            sum(
+              payroll.filter((x) => !x.voided),
+              "amount",
+            ),
+          ] as [string, number],
+        ]
+      : []),
+  ];
   return (
     <>
       <div className="metrics">

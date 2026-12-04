@@ -1,0 +1,139 @@
+import { useEffect, useState } from "react";
+import { api, csv, money, type Row, type State, useTask } from "./lib";
+import { Form, Panel, Table, field, num, select } from "./ui";
+
+export function Spending({
+  s,
+  kind,
+}: {
+  s: State;
+  kind: "expense" | "payroll";
+}) {
+  const [items, setItems] = useState<Row[]>([]),
+    [version, update] = useState(0),
+    task = useTask();
+  const isPayroll = kind === "payroll";
+  useEffect(() => {
+    void task.run(async () => {
+      setItems(await api("outgoings?branch=" + s.branch + "&kind=" + kind));
+    });
+  }, [s.branch, kind, version]);
+  const today = new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+  const active = items.filter((x) => !x.voided);
+  return (
+    <>
+      <div className="metrics">
+        <div>
+          <small>
+            {isPayroll ? "Salary paid this month" : "Expenses this month"}
+          </small>
+          <strong>
+            {money(
+              active
+                .filter((x) => x.paid_on.slice(0, 7) === today.slice(0, 7))
+                .reduce((n, x) => n + x.amount, 0),
+            )}
+          </strong>
+        </div>
+      </div>
+      <Panel title={isPayroll ? "Record salary payment" : "Record an expense"}>
+        <p>
+          {isPayroll
+            ? "Enter a salary payment already made to a staff member."
+            : "Enter a shop cost such as rent, electricity or transport."}
+        </p>
+        <Form
+          key={kind + version}
+          fields={[
+            ...(isPayroll
+              ? [
+                  select(
+                    "staff",
+                    "Staff member",
+                    s.staff
+                      .filter((x) => x.active)
+                      .map((x) => [x.id, x.name] as [string, string]),
+                  ),
+                  {
+                    name: "period",
+                    title: "Salary month",
+                    type: "month",
+                    value: today.slice(0, 7),
+                  },
+                ]
+              : [
+                  select("category", "Type of expense", [
+                    "Rent",
+                    "Electricity",
+                    "Transport",
+                    "Supplies",
+                    "Repairs",
+                    "Other",
+                  ]),
+                ]),
+            num("amount", "Amount paid ₹"),
+            select("method", "Paid by", ["cash", "UPI", "card", "bank"]),
+            {
+              name: "paid_on",
+              title: "Payment date",
+              type: "date",
+              value: today,
+            },
+            field("note", "Note", true),
+          ]}
+          action={isPayroll ? "Save salary payment" : "Save expense"}
+          submit={async (d) => {
+            await api("outgoings", {
+              ...d,
+              kind,
+              branch: s.branch,
+              category: isPayroll ? "Salary" : d.category,
+              amount: Math.round(d.amount * 100),
+            });
+            update((n) => n + 1);
+          }}
+        />
+      </Panel>
+      <Panel title={isPayroll ? "Salary payments" : "Expense history"}>
+        <p role="alert">{task.error}</p>
+        <button
+          disabled={!items.length}
+          onClick={() => csv(isPayroll ? "payroll" : "expenses", items)}
+        >
+          Download CSV
+        </button>
+        <Table
+          headers={
+            isPayroll
+              ? ["Date", "Month", "Staff", "Amount", "Paid by", "Note", ""]
+              : ["Date", "Type", "Amount", "Paid by", "Note", ""]
+          }
+          rows={items.map((x) => [
+            x.paid_on,
+            isPayroll ? x.period : x.category,
+            ...(isPayroll ? [x.staff_name] : []),
+            money(x.amount),
+            x.method,
+            x.note,
+            x.voided ? (
+              "Voided"
+            ) : (
+              <button
+                key={x.id}
+                onClick={() => {
+                  if (confirm("Void this payment record?"))
+                    void task.run(async () => {
+                      await api("outgoings/" + x.id + "/void", {});
+                      update((n) => n + 1);
+                    });
+                }}
+              >
+                Void
+              </button>
+            ),
+          ])}
+        />
+      </Panel>
+    </>
+  );
+}

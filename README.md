@@ -1,6 +1,6 @@
 # STICH BILL
 
-Local-first retail workspace for clothing shops. Sign-in opens **Point of sale**. Cloudflare Workers serves the React app and API. D1 holds business records and uploaded logos and photos (PNG or JPEG, up to 2 MB each). IndexedDB holds branch-scoped offline drafts.
+Local-first retail workspace for clothing shops. Sign-in opens **Dashboard**. The main menu has Dashboard, Billing, Purchase entry / return, Reports, Expenses, Payroll, Inventory, Customers and Settings. Cloudflare Workers serves the React app and API. D1 holds business records and uploaded logos and photos (PNG or JPEG, up to 2 MB each). IndexedDB holds branch-scoped offline drafts.
 
 ## Start on Windows
 
@@ -17,13 +17,15 @@ Open the localhost address printed by Wrangler. Choose **Create a business accou
 
 ## Make your first bill
 
-1. In **Catalogue**, add one product, for example a linen shirt, size M, colour blue. Enter its SKU and selling price. For several variants, enter comma-separated sizes or colours. Each combination receives its own SKU. Use Edit to assign individual barcodes.
-2. In **Inventory**, choose **Opening stock**, select the variant, enter the number on hand, click **Add line**, then **Opening stock**. For supplier purchases use **Purchases → Receive purchase** instead. Each receipt adds stock.
-3. Open **Point of sale**. Click the product or scan its barcode followed by Enter. Choose a customer for credit, or use **Walk-in customer** for a paid sale.
-4. Select cash, UPI, card, credit or split, check the amount and choose **Complete sale**. A confirmed sale displays its invoice number. Use **Print A4**, **Print Thermal**, **Download PDF** or **Share invoice**. **Sales history** reopens past invoices.
-5. Set GST registration, GSTIN, state, address, prefix and footer in **Business** before issuing taxable invoices. Configure the applicable HSN, rate and inclusive/exclusive price for each variant. Cashiers select interstate supply at checkout. Totals use integer paise and GST rates use basis points internally. The UI accepts rupees and percentages.
+1. In **Inventory → Products**, add one product, for example a linen shirt, size M, colour blue. Enter its SKU and selling price. For several variants, enter comma-separated sizes or colours. Each combination receives its own SKU. Use Edit to assign individual barcodes.
+2. In **Inventory → Stock**, choose **Opening stock**, select the variant, enter the number on hand, click **Add line**, then **Opening stock**. For supplier purchases use **Purchase entry / return → Purchases → Receive purchase** instead. Each receipt adds stock.
+3. Open **Billing → New bill**. Click the product or scan its barcode followed by Enter. Choose a customer for credit, or use **Walk-in customer** for a paid sale.
+4. Select cash, UPI, card, credit or split, check the amount and choose **Complete sale**. A confirmed sale displays its invoice number. Use **Print A4**, **Print Thermal**, **Download PDF** or **Share invoice**. **Billing → Sales history** reopens past invoices.
+5. Set GST registration, GSTIN, state, address, prefix and footer in **Settings → Business** before issuing taxable invoices. Configure the applicable HSN, rate and inclusive/exclusive price for each variant. Cashiers select interstate supply at checkout. Totals use integer paise and GST rates use basis points internally. The UI accepts rupees and percentages.
 
 ## Daily operation
+
+- **Expenses** records branch costs such as rent and transport. **Payroll** records salary payments already made for a staff member and month. Both show a monthly total, history and CSV export. An incorrect entry can be voided; it remains in the audit trail. Payroll is owner-only. These screens record payments and do not calculate attendance, deductions or statutory payroll.
 
 - Owners manage all locations and staff. Managers handle stock, purchases, supplier payments, returns and reports at assigned branches. Cashiers can sell, view sales, manage customers and receive customer credit payments at assigned branches. Catalogue and contact identities are shared within the tenant. Financial balances and inventory are shown for the selected branch.
 - Purchase orders reserve no stock. Receive part or all of an order by selecting its number and adding quantities. Direct receipts also work. Enter payments and use supplier credit for the balance.

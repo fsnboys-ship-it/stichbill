@@ -31,9 +31,16 @@ test("browser onboarding, offline queue, reconnect, PDF, thermal print and manua
     await page
       .getByRole("button", { name: "Create shop and open billing" })
       .click();
-    await expect(
-      page.getByRole("heading", { name: "Point of sale" }),
-    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Billing" })).toBeVisible();
+    await page.getByRole("button", { name: "Expenses", exact: true }).click();
+    await page.getByLabel("Amount paid ₹").fill("10");
+    await page.getByRole("button", { name: "Save expense" }).click();
+    await expect(page.getByText("₹10.00").first()).toBeVisible();
+    await page.getByRole("button", { name: "Payroll", exact: true }).click();
+    await page.getByLabel("Amount paid ₹").fill("100");
+    await page.getByRole("button", { name: "Save salary payment" }).click();
+    await expect(page.getByText("₹100.00").first()).toBeVisible();
+    await page.getByRole("button", { name: "Billing", exact: true }).click();
     const call = async (path, body) => {
       const r = await ctx.request.fetch(base + "/api/" + path, {
         method: body ? "POST" : "GET",
@@ -68,11 +75,13 @@ test("browser onboarding, offline queue, reconnect, PDF, thermal print and manua
     });
     await page.reload();
     await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.getByRole("button", { name: "Create a bill" }).click();
     await expect(
       page.getByRole("button", { name: /Denim jacket/ }),
     ).toBeVisible();
     await ctx.setOffline(true);
     await page.reload();
+    await page.getByRole("button", { name: "Create a bill" }).click();
     await page.getByRole("button", { name: /Denim jacket/ }).click();
     await page.getByRole("button", { name: "Complete sale" }).click();
     await expect(

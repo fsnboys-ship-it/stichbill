@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { api, scope, store, type State, type Row, useTask } from "./lib";
+import { api, money, scope, store, type State, type Row, useTask } from "./lib";
 import { POS } from "./pos";
 import { Reports } from "./reports";
+import { Spending } from "./spending";
 import {
   Business,
   Catalogue,
@@ -88,7 +89,8 @@ function Admin() {
 }
 function App() {
   const [s, set] = useState<State | null>(null),
-    [screen, go] = useState("Point of sale"),
+    [screen, go] = useState("Dashboard"),
+    [tab, setTab] = useState(""),
     [register, reg] = useState(false),
     [loading, load] = useState(true),
     [problem, err] = useState(""),
@@ -158,6 +160,7 @@ function App() {
             submit={async (d) => {
               await api(register ? "register" : "login", d);
               await refresh();
+              go(register ? "Billing" : "Dashboard");
             }}
           />
           <button className="link" onClick={() => reg(!register)}>
@@ -172,23 +175,30 @@ function App() {
   const owner = s.user.role === "owner",
     lead = s.user.role !== "cashier",
     nav = [
-      "Point of sale",
-      "Sales history",
-      "Catalogue",
+      "Dashboard",
+      "Billing",
+      ...(lead ? ["Purchase entry / return", "Reports", "Expenses"] : []),
+      ...(owner ? ["Payroll"] : []),
+      ...(lead ? ["Inventory"] : []),
       "Customers",
-      "Payments",
-      ...(lead
-        ? [
-            "Inventory",
-            "Purchases",
-            "Suppliers",
-            "Returns & exchanges",
-            "Reports",
-          ]
-        : []),
-      ...(owner ? ["Business", "Staff", "WhatsApp"] : []),
+      ...(owner ? ["Settings"] : []),
     ],
     props = { s, reload: () => refresh(s.branch) };
+  const tabs: Record<string, string[]> = {
+    Billing: ["New bill", "Sales history", "Sales returns"],
+    "Purchase entry / return": ["Purchases", "Purchase returns", "Suppliers"],
+    Inventory: ["Stock", "Products"],
+    Customers: ["Customer list", "Payments"],
+    Settings: ["Business", "Staff", "WhatsApp"],
+  };
+  const selected = tabs[screen]?.includes(tab) ? tab : tabs[screen]?.[0];
+  const open = (name: string, nextTab = "") => {
+    go(name);
+    setTab(nextTab);
+  };
+  const indiaDay = (value: string) =>
+    new Date(new Date(value).getTime() + 19800000).toISOString().slice(0, 10);
+  const today = indiaDay(new Date().toISOString());
   return (
     <div className="layout">
       <aside>
@@ -198,7 +208,7 @@ function App() {
             <button
               aria-current={screen === n ? "page" : undefined}
               key={n}
-              onClick={() => go(n)}
+              onClick={() => open(n)}
             >
               {n}
             </button>
@@ -213,7 +223,7 @@ function App() {
               await api("logout", {});
               sessionStorage.removeItem("stich-scope");
               set(null);
-              go("Point of sale");
+              open("Dashboard");
             })
           }
         >
@@ -241,42 +251,111 @@ function App() {
           </label>
         </header>
         <p role="alert">{task.error || problem}</p>
-        <div key={scope(s) + screen}>
-          {screen === "Point of sale" ? (
+        {tabs[screen] && (
+          <div className="section-tabs" aria-label={screen + " sections"}>
+            {tabs[screen].map((name) => (
+              <button
+                key={name}
+                aria-current={selected === name ? "page" : undefined}
+                onClick={() => setTab(name)}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+        )}
+        <div key={scope(s) + screen + selected}>
+          {screen === "Dashboard" ? (
+            <>
+              <div className="metrics">
+                <div>
+                  <small>Sales today</small>
+                  <strong>
+                    {money(
+                      s.docs
+                        .filter(
+                          (d) =>
+                            ["sale", "return", "cancel"].includes(d.kind) &&
+                            indiaDay(d.created) === today,
+                        )
+                        .reduce((n, d) => n + d.total, 0),
+                    )}
+                  </strong>
+                </div>
+                <div>
+                  <small>Items in stock</small>
+                  <strong>{s.products.reduce((n, p) => n + p.stock, 0)}</strong>
+                </div>
+                <div>
+                  <small>Customer balances</small>
+                  <strong>
+                    {money(
+                      s.contacts
+                        .filter((c) => c.kind === "customer")
+                        .reduce((n, c) => n + c.balance, 0),
+                    )}
+                  </strong>
+                </div>
+              </div>
+              <Panel title="What would you like to do?">
+                <div className="actions">
+                  <button onClick={() => open("Billing", "New bill")}>
+                    Create a bill
+                  </button>
+                  {lead && (
+                    <button onClick={() => open("Inventory", "Products")}>
+                      Add a product
+                    </button>
+                  )}
+                  {lead && (
+                    <button onClick={() => open("Inventory", "Stock")}>
+                      Enter stock
+                    </button>
+                  )}
+                </div>
+              </Panel>
+            </>
+          ) : screen === "Billing" && selected === "New bill" ? (
             <POS {...props} />
-          ) : screen === "Sales history" ? (
+          ) : screen === "Billing" && selected === "Sales history" ? (
             <Sales {...props} />
-          ) : screen === "Catalogue" ? (
+          ) : screen === "Inventory" && selected === "Products" ? (
             <Catalogue {...props} />
           ) : screen === "Inventory" ? (
             <Inventory {...props} />
-          ) : screen === "Business" ? (
+          ) : screen === "Settings" && selected === "Business" ? (
             <Business {...props} />
-          ) : screen === "Staff" ? (
+          ) : screen === "Settings" && selected === "Staff" ? (
             <Staff {...props} />
           ) : screen === "Reports" ? (
             <Reports s={s} />
-          ) : screen === "WhatsApp" ? (
+          ) : screen === "Expenses" ? (
+            <Spending s={s} kind="expense" />
+          ) : screen === "Payroll" ? (
+            <Spending s={s} kind="payroll" />
+          ) : screen === "Settings" && selected === "WhatsApp" ? (
             <Marketing {...props} />
-          ) : screen === "Returns & exchanges" ? (
+          ) : screen === "Billing" && selected === "Sales returns" ? (
             <>
               <Operations {...props} kinds={["return", "cancel"]} />
               <Exchange {...props} />
             </>
-          ) : screen === "Payments" ? (
+          ) : screen === "Customers" && selected === "Payments" ? (
             <Operations {...props} kinds={["customer-payment"]} />
-          ) : screen === "Purchases" ? (
+          ) : screen === "Purchase entry / return" &&
+            selected === "Purchases" ? (
             <Operations
               {...props}
-              kinds={[
-                "order",
-                "receive",
-                "supplier-payment",
-                "purchase-return",
-              ]}
+              kinds={["order", "receive", "supplier-payment"]}
             />
+          ) : screen === "Purchase entry / return" &&
+            selected === "Purchase returns" ? (
+            <Operations {...props} kinds={["purchase-return"]} />
           ) : (
-            <Contacts {...props} supplier={screen === "Suppliers"} />
+            <Contacts
+              {...props}
+              supplier={screen === "Purchase entry / return"}
+            />
           )}
         </div>
       </main>

@@ -91,6 +91,71 @@ test("local image isolation, subscription limits, opt-out, signed webhooks and p
     const owner = await reg(),
       other = await reg(),
       s = await (await api("state", null, owner)).json();
+    const expense = await (
+      await api(
+        "outgoings",
+        {
+          branch: s.branch,
+          kind: "expense",
+          category: "Rent",
+          amount: 125000,
+          method: "bank",
+          paid_on: "2026-12-04",
+        },
+        owner,
+      )
+    ).json();
+    assert.ok(expense.id);
+    const salary = await (
+      await api(
+        "outgoings",
+        {
+          branch: s.branch,
+          kind: "payroll",
+          category: "Salary",
+          staff: s.user.id,
+          period: "2026-12",
+          amount: 250000,
+          method: "bank",
+          paid_on: "2026-12-04",
+        },
+        owner,
+      )
+    ).json();
+    assert.ok(salary.id);
+    assert.equal(
+      (
+        await (
+          await api(
+            "outgoings?branch=" + s.branch + "&kind=expense",
+            null,
+            owner,
+          )
+        ).json()
+      )[0].amount,
+      125000,
+    );
+    assert.equal(
+      (await api("outgoings?branch=" + s.branch + "&kind=payroll", null, other))
+        .status,
+      403,
+    );
+    assert.equal(
+      (await api("outgoings/" + expense.id + "/void", {}, owner)).status,
+      200,
+    );
+    assert.equal(
+      (
+        await (
+          await api(
+            "outgoings?branch=" + s.branch + "&kind=expense",
+            null,
+            owner,
+          )
+        ).json()
+      )[0].voided,
+      1,
+    );
     const file = await (
       await api(
         "file",
