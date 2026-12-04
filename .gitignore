@@ -1,13 +1,7 @@
 node_modules/
 dist/
-coverage/
-.env
-.env.*
-!.env.example
-*.log
-.DS_Store
-playwright-report/
+.wrangler/
+.dev.vars*
+.env*
 test-results/
-.tmp/
-
-work/
+.wrangler.production.json

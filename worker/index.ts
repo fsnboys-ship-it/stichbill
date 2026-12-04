@@ -1,0 +1,335 @@
+import { z } from "zod";
+import {
+  type Env,
+  branch,
+  permit,
+  now,
+  one,
+  rows,
+  sql,
+  fail,
+  login,
+  session,
+  json,
+  cookie,
+  id,
+  digest,
+  audit,
+} from "./core";
+import { exchange, post } from "./finance";
+import { master, state } from "./master";
+import { invoice, printDocument } from "./invoice";
+import { campaign, dispatch, webhook } from "./messages";
+async function handle(r: Request, e: Env) {
+  const url = new URL(r.url),
+    path = url.pathname,
+    m = r.method;
+  if (path === "/api/meta") return webhook(e, r);
+  if (path.startsWith("/i/") && m === "GET") {
+    const link = await one(
+      e,
+      "select * from links where token=? and expires>?",
+      await digest(path.slice(3)),
+      now(),
+    );
+    if (!link) fail("Invoice link expired or unavailable", 404);
+    return printDocument(
+      e,
+      await invoice(e, link.t, link.doc),
+      url.searchParams.get("format") ?? "html",
+    );
+  }
+  if (!path.startsWith("/api/")) return e.ASSETS.fetch(r);
+  if (
+    m !== "GET" &&
+    r.headers.get("Origin") &&
+    r.headers.get("Origin") !== url.origin
+  )
+    fail("Invalid origin", 403);
+  if (path === "/api/admin") {
+    if (
+      !e.ADMIN_KEY ||
+      r.headers.get("Authorization") !== "Bearer " + e.ADMIN_KEY
+    )
+      fail("Administrator credentials required", 403);
+    if (m === "GET")
+      return json(
+        await rows(
+          e,
+          "select a.*,(select count(*) from users where t=a.id) staff,(select count(*) from shops where t=a.id) shops,(select count(*) from branches where t=a.id) branches from tenants a",
+        ),
+      );
+    if (m === "POST") {
+      const d = z
+        .object({
+          tenant: z.uuid(),
+          plan: z.enum(["trial", "standard", "pro"]),
+          status: z.enum(["trial", "active", "suspended"]),
+          expires: z.number().int().positive(),
+        })
+        .parse(await r.json());
+      if (!(await one(e, "select id from tenants where id=?", d.tenant)))
+        fail("Unknown tenant", 404);
+      await e.DB.batch([
+        sql(
+          e,
+          "update tenants set plan=?,status=?,expires=? where id=?",
+          d.plan,
+          d.status,
+          d.expires,
+          d.tenant,
+        ),
+        sql(
+          e,
+          "insert into audit(t,action,entity) values(?,'subscription',?)",
+          d.tenant,
+          JSON.stringify(d),
+        ),
+      ]);
+      return json({ ok: true });
+    }
+  }
+  if (m === "POST" && ["/api/register", "/api/login"].includes(path))
+    return login(r, e, path.endsWith("register"));
+  const { u, key } = await session(r, e);
+  if (m === "POST" && path === "/api/logout") {
+    await sql(e, "delete from sessions where token=?", key).run();
+    return json({ ok: true }, 200, { "Set-Cookie": cookie("", 0) });
+  }
+  if (m !== "GET") {
+    const a = await one(
+      e,
+      "select status,expires from tenants where id=?",
+      u.t,
+    );
+    if (a?.status === "suspended" || a?.expires < now())
+      fail("Subscription expired or suspended", 403);
+  }
+  if (path === "/api/state" && m === "GET")
+    return json(await state(e, u, url.searchParams.get("branch")));
+  if (path === "/api/exchange" && m === "POST")
+    return json(await exchange(e, u, await r.json()));
+  if (path === "/api/branches-report" && m === "GET") {
+    permit(u, "owner", "manager");
+    return json(
+      await rows(
+        e,
+        "select b.id,b.name,s.name shop,coalesce(sum(case when d.kind in ('sale','return','cancel') then d.total else 0 end),0) sales,count(case when d.kind='sale' then 1 end) invoices,coalesce(sum(case when d.kind in ('sale','return','cancel','customer-payment') then d.credit else 0 end),0) outstanding from branches b join shops s on b.shop=s.id and s.t=b.t left join docs d on d.t=b.t and d.branch=b.id where b.t=? and (?='owner' or exists(select 1 from access a where a.t=b.t and a.user=? and a.branch=b.id)) group by b.id order by s.name,b.name",
+        u.t,
+        u.role,
+        u.id,
+      ),
+    );
+  }
+  if (path === "/api/reports" && m === "GET") {
+    permit(u, "owner", "manager");
+    const b = url.searchParams.get("branch") ?? "";
+    await branch(e, u, b);
+    const data = await rows(
+      e,
+      "select v.sku,p.name,sum((case when d.kind='sale' then 1 else -1 end)*l.qty) units,sum((case when d.kind='sale' then 1 else -1 end)*l.cost*l.qty) cost,sum((case when d.kind='sale' then 1 else -1 end)*l.amount) gross from lines l join docs d on l.t=d.t and l.doc=d.id join variants v on v.id=l.variant and v.t=l.t join products p on p.id=v.product and p.t=v.t where d.t=? and d.branch=? and d.kind in ('sale','return','cancel') group by l.variant",
+      u.t,
+      b,
+    );
+    return json(data);
+  }
+  if (path === "/api/doc" && m === "POST")
+    return json(await post(e, u, await r.json()));
+  if (path.startsWith("/api/master/") && m === "POST")
+    return json(await master(e, u, path.slice(12), await r.json()));
+  if (path === "/api/campaign" && m === "POST")
+    return json(await campaign(e, u, await r.json()));
+  if (path.startsWith("/api/invoice/")) {
+    const d = await invoice(e, u.t, path.split("/")[3]);
+    await branch(e, u, d.branch);
+    if (!["sale", "return", "cancel", "customer-payment"].includes(d.kind))
+      permit(u, "owner", "manager");
+    if (m === "GET") {
+      const fmt = url.searchParams.get("format");
+      return fmt ? printDocument(e, d, fmt) : json(d);
+    }
+    if (m === "POST" && path.endsWith("/share")) {
+      const token = id() + id();
+      await e.DB.batch([
+        sql(
+          e,
+          "insert into links values(?,?,?,?)",
+          await digest(token),
+          u.t,
+          d.id,
+          now() + 7 * 86400,
+        ),
+        audit(e, u, "invoice link", d.id),
+      ]);
+      const link = url.origin + "/i/" + token;
+      return json({
+        url: link,
+        whatsapp:
+          "https://wa.me/" +
+          (d.data.contact?.phone ?? "").replace(/\D/g, "") +
+          "?text=" +
+          encodeURIComponent(
+            "Hello! Your " +
+              d.kind +
+              " " +
+              d.number +
+              " from " +
+              d.data.shop.name +
+              " is available here. " +
+              link,
+          ),
+      });
+    }
+    if (m === "POST" && path.endsWith("/message")) {
+      permit(u, "owner", "manager");
+      const x = z
+        .object({
+          template: z.string().regex(/^[a-z0-9_]{1,128}$/),
+          purpose: z.enum(["invoice", "receipt", "reminder", "return"]),
+        })
+        .parse(await r.json());
+      if (
+        !(await one(
+          e,
+          "select 1 from contacts where t=? and id=? and consent=1 and phone!=''",
+          u.t,
+          d.party,
+        ))
+      )
+        fail("A phone number and consent are required");
+      const mid = id(),
+        token = id() + id();
+      const balance = await one(
+        e,
+        "select coalesce(sum(credit),0) balance from docs where t=? and party=? and branch=?",
+        u.t,
+        d.party,
+        d.branch,
+      );
+      const params = [
+        d.data.contact.name,
+        d.number,
+        (
+          (x.purpose === "reminder" ? balance!.balance : Math.abs(d.total)) /
+          100
+        ).toFixed(2),
+        url.origin + "/i/" + token,
+      ];
+      await e.DB.batch([
+        sql(
+          e,
+          "insert into links values(?,?,?,?)",
+          await digest(token),
+          u.t,
+          d.id,
+          now() + 7 * 86400,
+        ),
+        sql(
+          e,
+          "insert into messages(id,t,party,doc,template,purpose,state,parameters) values(?,?,?,?,?,?,'queued',?)",
+          mid,
+          u.t,
+          d.party,
+          d.id,
+          x.template,
+          x.purpose,
+          JSON.stringify(params),
+        ),
+        audit(e, u, "queued message", mid),
+      ]);
+      return json({ id: mid });
+    }
+  }
+  if (path === "/api/file" && m === "POST") {
+    permit(u, "owner", "manager");
+    if (Number(r.headers.get("Content-Length") ?? 0) > 2e6)
+      fail("Image exceeds 2 MB");
+    const reader = r.body?.getReader();
+    if (!reader) fail("Empty upload");
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 2e6) {
+        await reader.cancel();
+        fail("Image exceeds 2 MB");
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.length;
+    }
+
+    const png = [137, 80, 78, 71, 13, 10, 26, 10].every(
+        (x, i) => bytes[i] === x,
+      ),
+      jpg = bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
+    if (bytes.length > 2e6 || (!png && !jpg))
+      fail("Choose a PNG or JPEG under 2 MB");
+    if (png) {
+      if (
+        size < 45 ||
+        String.fromCharCode(...bytes.subarray(12, 16)) !== "IHDR"
+      )
+        fail("Invalid PNG");
+      const view = new DataView(bytes.buffer);
+      const pixels = view.getUint32(16) * view.getUint32(20);
+      if (!pixels || pixels > 8e6) fail("Choose an image under 8 megapixels");
+    } else if (size < 10 || bytes[size - 2] !== 255 || bytes[size - 1] !== 217)
+      fail("Invalid JPEG");
+    const f = id();
+    await e.FILES.put(u.t + "/" + f, bytes, {
+      httpMetadata: { contentType: png ? "image/png" : "image/jpeg" },
+    });
+    return json({ id: f });
+  }
+  if (path.startsWith("/api/file/") && m === "GET") {
+    const f = z.uuid().parse(path.slice(10)),
+      obj = await e.FILES.get(u.t + "/" + f);
+    if (!obj) fail("Image unavailable", 404);
+    return new Response(obj.body, {
+      headers: {
+        "Content-Type":
+          obj.httpMetadata?.contentType ?? "application/octet-stream",
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private,no-store",
+      },
+    });
+  }
+  fail("Unknown endpoint", 404);
+}
+export default {
+  async fetch(r: Request, e: Env) {
+    try {
+      return await handle(r, e);
+    } catch (err: any) {
+      if (err instanceof z.ZodError)
+        return json(
+          {
+            error: err.issues
+              .map((i) => i.path.join(".") + " " + i.message)
+              .join(", "),
+          },
+          400,
+        );
+      if (err.status) return json({ error: err.message }, err.status);
+      if (/D1_|constraint|limit/i.test(err.message))
+        return json(
+          {
+            error:
+              "Could not save. Check available stock, remaining balance, unique codes and plan limits.",
+          },
+          409,
+        );
+      return json({ error: "Unable to process this request" }, 400);
+    }
+  },
+  async scheduled(_: ScheduledController, e: Env) {
+    await dispatch(e);
+  },
+};

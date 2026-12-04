@@ -1,0 +1,1 @@
+ALTER TABLE messages ADD COLUMN parameters TEXT NOT NULL DEFAULT '[]';

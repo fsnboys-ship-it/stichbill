@@ -1,0 +1,287 @@
+@import "tailwindcss";
+:root {
+  font-family: "DM Sans", system-ui, sans-serif;
+  color: #182e2b;
+  background: #f4f5ef;
+  font-size: 15px;
+}
+* {
+  box-sizing: border-box;
+}
+h1,
+h2,
+.brand {
+  letter-spacing: -0.04em;
+}
+h1 {
+  font:
+    500 clamp(2.2rem, 4vw, 3.6rem)/1.1 Georgia,
+    serif;
+  margin: 0.2em 0;
+}
+h2 {
+  font-size: 1.32rem;
+  font-weight: 650;
+  margin: 0 0 1.1rem;
+}
+.brand {
+  letter-spacing: 0.1em;
+  font-size: 1.25rem;
+}
+.layout {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+  min-height: 100vh;
+}
+aside,
+.authbrand {
+  background: #173d37;
+  color: #f5f5e9;
+}
+aside {
+  padding: 28px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+aside nav {
+  display: grid;
+  gap: 3px;
+}
+aside button {
+  background: transparent;
+  text-align: left;
+  color: #e5eae4;
+  padding: 8px 12px;
+}
+aside button[aria-current] {
+  background: #dfebaa;
+  color: #173d37;
+}
+main {
+  width: 100%;
+  max-width: 1580px;
+  padding: clamp(18px, 3vw, 52px);
+  margin: auto;
+  margin-top: 0;
+}
+header,
+.actions,
+.total {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+header {
+  margin-bottom: 28px;
+  border-bottom: 1px solid #cbd2c5;
+  padding-bottom: 16px;
+}
+.panel,
+.receipt,
+.metrics > div {
+  background: #fffef9;
+  border: 1px solid #d9ddd3;
+  border-radius: 14px;
+  padding: clamp(18px, 2vw, 30px);
+  margin-bottom: 20px;
+}
+.pos {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(290px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.productgrid,
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 12px;
+  margin-top: 20px;
+}
+.product {
+  display: grid;
+  gap: 5px;
+  text-align: left;
+  background: #eef1e3;
+  color: #173d37;
+  border: 1px solid #d5decb;
+}
+.product img {
+  width: 100%;
+  height: 95px;
+  object-fit: cover;
+  border-radius: 6px;
+}
+.product b {
+  margin: 10px 0 0;
+}
+.metrics strong {
+  display: block;
+  font-size: 1.45rem;
+}
+.form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: 12px;
+  align-items: end;
+}
+.auth .form {
+  display: grid;
+  grid-template-columns: 1fr;
+}
+label {
+  display: block;
+  font-size: 0.85rem;
+  font-weight: 560;
+  margin: 6px 0;
+}
+input:not([type="checkbox"]),
+select {
+  display: block;
+  width: 100%;
+  background: white;
+  border: 1px solid #b9c4b9;
+  color: #182e2b;
+  padding: 10px 12px;
+  border-radius: 7px;
+  min-height: 42px;
+  margin-top: 4px;
+}
+input[type="checkbox"] {
+  accent-color: #173d37;
+  margin-right: 6px;
+}
+button,
+.actions a {
+  display: inline-block;
+  cursor: pointer;
+  border-radius: 8px;
+  background: #204b43;
+  color: white;
+  padding: 10px 14px;
+  font-weight: 570;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.link {
+  background: transparent;
+  color: #204b43;
+  padding-left: 0;
+}
+.actions {
+  justify-content: flex-start;
+}
+.cartline,
+.total {
+  padding: 12px 0;
+  border-top: 1px solid #d9ddd3;
+  margin: 12px 0;
+}
+.cartline input {
+  width: 90px;
+}
+.total {
+  font-size: 1.5rem;
+}
+.scroll {
+  overflow: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+td,
+th {
+  padding: 10px 8px;
+  border-bottom: 1px solid #dee2d7;
+}
+th,
+small {
+  font-size: 0.78rem;
+}
+th {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #50645a;
+}
+p {
+  margin: 12px 0;
+}
+.auth {
+  max-width: 960px;
+  margin: 8vh auto;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0;
+  padding: 14px;
+}
+.authbrand {
+  padding: clamp(24px, 5vw, 64px);
+  border-radius: 14px 0 0 14px;
+}
+.authbrand h1 {
+  margin-top: 1.6em;
+}
+.auth .panel {
+  margin: 0;
+  border-radius: 0 14px 14px 0;
+}
+.receipt strong {
+  display: block;
+  margin-bottom: 12px;
+}
+@media (max-width: 850px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+  aside {
+    padding: 14px;
+  }
+  aside nav {
+    display: flex;
+    overflow: auto;
+  }
+  aside nav button {
+    white-space: nowrap;
+  }
+  aside small,
+  aside > button {
+    align-self: start;
+  }
+  .pos {
+    grid-template-columns: 1fr;
+  }
+  .auth {
+    grid-template-columns: 1fr;
+    margin: 0 auto;
+  }
+  .authbrand,
+  .auth .panel {
+    border-radius: 12px;
+  }
+  .authbrand h1 {
+    margin: 0.5em 0;
+  }
+}
+aside,
+main,
+nav,
+.panel,
+.pos > * {
+  min-width: 0;
+}
+@media (max-width: 850px) {
+  .layout,
+  .pos {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  aside nav {
+    max-width: 100%;
+  }
+}

@@ -1,0 +1,2 @@
+CREATE TABLE exchanges(t TEXT NOT NULL,request TEXT NOT NULL,returnDoc TEXT NOT NULL,saleDoc TEXT NOT NULL,fingerprint TEXT NOT NULL,actor TEXT NOT NULL,PRIMARY KEY(t,request),FOREIGN KEY(t,returnDoc) REFERENCES docs(t,id),FOREIGN KEY(t,saleDoc) REFERENCES docs(t,id));
+CREATE TRIGGER staff_reactivation BEFORE UPDATE OF active ON users WHEN NEW.active=1 AND OLD.active=0 AND (SELECT COUNT(*) FROM users WHERE t=NEW.t AND active=1)>=(SELECT p.staff FROM plans p JOIN tenants a ON a.plan=p.id WHERE a.id=NEW.t) BEGIN SELECT RAISE(ABORT,'staff limit'); END;

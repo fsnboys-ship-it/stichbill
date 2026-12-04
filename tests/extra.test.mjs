@@ -1,0 +1,232 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { quote } from "../worker/pricing.ts";
+import { getPlatformProxy } from "wrangler";
+import { build } from "esbuild";
+import { readFile, readdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+test("GST modes, interstate supply, inclusive price and rounded bill discounts", () => {
+  const l = { qty: 1, price: 10500, discount: 0, inclusive: true, rate: 500 };
+  assert.deepEqual(quote([l], 0, true, true)[0], {
+    base: 10000,
+    cgst: 0,
+    sgst: 0,
+    igst: 500,
+    total: 10500,
+    discount: 0,
+  });
+  assert.equal(quote([l], 0, false, false)[0].base, 10500);
+  assert.deepEqual(
+    quote([l, l, l], 10, true, false).map((x) => x.discount),
+    [3, 4, 3],
+  );
+  assert.throws(() => quote([l], 10501, true, false));
+});
+test("local R2 isolation, subscription limits, opt-out, signed webhooks and provider retries", async () => {
+  const tmp = await mkdtemp(join(tmpdir(), "stich-bindings-"));
+  let proxy;
+  try {
+    proxy = await getPlatformProxy({
+      persist: { path: tmp },
+      remoteBindings: false,
+    });
+    const env = {
+      ...proxy.env,
+      ADMIN_KEY: crypto.randomUUID(),
+      META_TOKEN: "local-test",
+      META_PHONE: "00000",
+      META_VERSION: "v23.0",
+      META_SECRET: "local-example",
+    };
+    const db = env.DB;
+    const bundle = async (entry) => {
+      const b = await build({
+        entryPoints: [entry],
+        bundle: true,
+        platform: "browser",
+        format: "esm",
+        write: false,
+      });
+      return import(
+        "data:text/javascript;base64," +
+          Buffer.from(b.outputFiles[0].text).toString("base64")
+      );
+    };
+    const worker = (await bundle("worker/index.ts")).default,
+      { dispatch } = await bundle("worker/messages.ts");
+    // Individual schema files use SQLite triggers, which require Wrangler's SQL splitter.
+    const { unstable_splitSqlQuery: splitSqlQuery } = await import("wrangler");
+    for (const f of (await readdir("migrations")).sort()) {
+      for (const stmt of splitSqlQuery(
+        await readFile("migrations/" + f, "utf8"),
+      ))
+        await db.prepare(stmt).run();
+    }
+    const api = async (path, body, cookie = "", headers = {}) =>
+      worker.fetch(
+        new Request("http://localhost/api/" + path, {
+          method: body ? "POST" : "GET",
+          headers: { cookie, ...headers },
+          body: body
+            ? body instanceof Uint8Array
+              ? body
+              : JSON.stringify(body)
+            : undefined,
+        }),
+        env,
+      );
+    const reg = async () => {
+      const r = await api("register", {
+        email: crypto.randomUUID() + "@example.test",
+        password: crypto.randomUUID(),
+        name: "Fixture",
+        shop: "Fixture",
+        branch: "Main",
+        business: "Fixture",
+      });
+      assert.equal(r.status, 200);
+      return r.headers.get("set-cookie").split(";")[0];
+    };
+    const owner = await reg(),
+      other = await reg(),
+      s = await (await api("state", null, owner)).json();
+    const file = await (
+      await api(
+        "file",
+        Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZlCMAAAAASUVORK5CYII=",
+          "base64",
+        ),
+        owner,
+      )
+    ).json();
+    assert.ok(file.id);
+    assert.equal((await api("file/" + file.id, null, owner)).status, 200);
+    assert.equal((await api("file/" + file.id, null, other)).status, 404);
+    assert.equal((await api("admin", null, owner)).status, 403);
+    assert.equal(
+      (
+        await api("admin", null, "", {
+          Authorization: "Bearer " + env.ADMIN_KEY,
+        })
+      ).status,
+      200,
+    );
+    const party = (
+      await (
+        await api(
+          "master/contact",
+          {
+            name: "Fixture",
+            kind: "customer",
+            phone: "10000000000",
+            consent: true,
+          },
+          owner,
+        )
+      ).json()
+    ).id;
+    await db
+      .prepare(
+        "insert into messages(id,t,party,template,purpose,state) values('m',?,?,'fixture','promotion','queued')",
+      )
+      .bind(s.user.t, party)
+      .run();
+    await dispatch(env, async () => Response.json({}, { status: 429 }));
+    let row = await db.prepare("select * from messages where id='m'").first();
+    assert.equal(row.state, "retry");
+    await db.prepare("update messages set next=0").run();
+    await dispatch(env, async (url, init) => {
+      assert.match(url, /graph.facebook.com/);
+      assert.equal(JSON.parse(init.body).to, "10000000000");
+      return Response.json({ messages: [{ id: "local-provider-id" }] });
+    });
+    const payload = {
+      entry: [
+        {
+          changes: [
+            {
+              value: {
+                metadata: { phone_number_id: "00000" },
+                statuses: [{ id: "local-provider-id", status: "delivered" }],
+                messages: [{ from: "10000000000", text: { body: "STOP" } }],
+              },
+            },
+          ],
+        },
+      ],
+    };
+    const { createHmac } = await import("node:crypto");
+    const sig = createHmac("sha256", env.META_SECRET)
+      .update(JSON.stringify(payload))
+      .digest("hex");
+    assert.equal((await api("meta", payload)).status, 403);
+    assert.equal(
+      (
+        await api("meta", payload, "", {
+          "x-hub-signature-256": "sha256=" + sig,
+        })
+      ).status,
+      200,
+    );
+    assert.equal(
+      (await db.prepare("select state from messages where id='m'").first())
+        .state,
+      "delivered",
+    );
+    assert.equal(
+      (
+        await db
+          .prepare("select consent from contacts where id=?")
+          .bind(party)
+          .first()
+      ).consent,
+      0,
+    );
+    assert.equal(
+      (
+        await api(
+          "master/shop",
+          { name: "Two", prefix: "AB", mode: "Unregistered" },
+          owner,
+        )
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await api(
+          "master/shop",
+          { name: "Three", prefix: "AB", mode: "Unregistered" },
+          owner,
+        )
+      ).status,
+      409,
+    );
+    assert.equal(
+      (
+        await api(
+          "admin",
+          {
+            tenant: s.user.t,
+            plan: "pro",
+            status: "suspended",
+            expires: 2147483647,
+          },
+          "",
+          { Authorization: "Bearer " + env.ADMIN_KEY },
+        )
+      ).status,
+      200,
+    );
+    assert.equal(
+      (await api("master/branch", { shop: s.shop.id, name: "Denied" }, owner))
+        .status,
+      403,
+    );
+  } finally {
+    await proxy?.dispose();
+    await rm(tmp, { recursive: true, force: true });
+  }
+});

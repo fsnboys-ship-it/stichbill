@@ -1,48 +1,79 @@
 # STICH BILL
 
-New clothing-retail SaaS, built from scratch. **Task 003, increment 1: access persistence and tenant isolation.** No old application source is reused; Task 001/002 documentation is preserved as historical delivery records.
+Local-first retail workspace for clothing shops. Sign-in opens **Point of sale**. Cloudflare Workers serves the React app and API. D1 holds business records, R2 holds uploaded logos and photos, and IndexedDB holds branch-scoped offline drafts.
 
-## Quick start
+## Start on Windows
 
-Prerequisites: Node **24.19.0**, npm **11.9.0**, and local PostgreSQL **17**. Docker is optional. Follow the [native Windows setup](docs/WINDOWS_SETUP.md) to create the dedicated local database and configure its administrator connection. Then, from repository root:
-
-```powershell
-npm.cmd ci
-npm.cmd run setup:db-env
-npm.cmd run db:provision
-npm.cmd run db:migrate:local
-npm.cmd run db:check
-npm.cmd run db:test:setup
-npm.cmd run dev
-```
-
-On the machine running development, open port 5173. The frontend reads real API health and PostgreSQL readiness through the local Vite proxy. Full [Windows PowerShell instructions](docs/WINDOWS_SETUP.md) include URLs, native PostgreSQL alternative, port configuration and troubleshooting.
+Install Node.js 24 or later. Extract the ZIP, open the extracted folder containing package.json, and open PowerShell there.
 
 ```powershell
-npm.cmd run verify
-npx.cmd playwright install chromium
-npm.cmd run test:e2e
+npm ci
+npm run build
+npm run migrate
+npm run dev
 ```
 
-## Workspaces
+Open the localhost address printed by Wrangler. Choose **Create a business account** and enter your own business, shop and branch names. Use a password of at least 12 characters. Wrangler emulates the database and file store on your computer. Keep the terminal open while using the app. The included config uses a local database identifier. Development commands only address local resources.
 
-- `apps/web`: React/Vite/TypeScript/Tailwind status page.
-- `apps/api`: NestJS/Fastify, liveness/readiness, Swagger and environment validation.
-- `apps/worker`, `packages/domain`: reserved empty typed boundaries.
-- `packages/api-client`: committed OpenAPI contract and generated typed fetch client.
-- `packages/config`: shared TypeScript and ESLint configuration.
-- `database/migrations`: reviewed access schema, FORCE RLS and separate migration history; `database/seeds`: no business data.
-- `tests/integration`, `tests/e2e`: real database/API and browser checks.
-- `infra/local`: loopback PostgreSQL development service; `infra/oracle`: reserved documentation only.
+## Make your first bill
 
-## Architecture and reviews
+1. In **Catalogue**, add one product, for example a linen shirt, size M, colour blue. Enter its SKU and selling price. For several variants, enter comma-separated sizes or colours. Each combination receives its own SKU. Use Edit to assign individual barcodes.
+2. In **Inventory**, choose **Opening stock**, select the variant, enter the number on hand, click **Add line**, then **Opening stock**. For supplier purchases use **Purchases → Receive purchase** instead. Each receipt adds stock.
+3. Open **Point of sale**. Click the product or scan its barcode followed by Enter. Choose a customer for credit, or use **Walk-in customer** for a paid sale.
+4. Select cash, UPI, card, credit or split, check the amount and choose **Complete sale**. A confirmed sale displays its invoice number. Use **Print A4**, **Print Thermal**, **Download PDF** or **Share invoice**. **Sales history** reopens past invoices.
+5. Set GST registration, GSTIN, state, address, prefix and footer in **Business** before issuing taxable invoices. Configure the applicable HSN, rate and inclusive/exclusive price for each variant. Cashiers select interstate supply at checkout. Totals use integer paise and GST rates use basis points internally. The UI accepts rupees and percentages.
 
-[Task 002 decisions/corrections](docs/TASK_002_ARCHITECTURE.md) · [Task 002 delivery report](docs/TASK_002_REPORT.md)
+## Daily operation
 
-Task 001: [Product](docs/PRODUCT_REQUIREMENTS.md), [Architecture](docs/TECHNICAL_ARCHITECTURE.md), [Database](docs/DATABASE_DESIGN.md), [GST](docs/GST_DESIGN.md), [Security](docs/SECURITY_PLAN.md), [Competitors](docs/COMPETITOR_FEATURE_MATRIX.md), [Testing](docs/TESTING_STRATEGY.md), [Roadmap](docs/DEVELOPMENT_ROADMAP.md), [Decisions](docs/ARCHITECTURE_DECISIONS.md), [historical report](docs/TASK_001_REPORT.md).
+- Owners manage all locations and staff. Managers handle stock, purchases, supplier payments, returns and reports at assigned branches. Cashiers can sell, view sales, manage customers and receive customer credit payments at assigned branches. Catalogue and contact identities are shared within the tenant. Financial balances and inventory are shown for the selected branch.
+- Purchase orders reserve no stock. Receive part or all of an order by selecting its number and adding quantities. Direct receipts also work. Enter payments and use supplier credit for the balance.
+- Returns and cancellations use the original document. Enter the amount actually refunded. The remaining value reduces outstanding credit in the same branch. The two legs of an exchange post in one D1 batch. Record the refund and replacement tender explicitly.
+- Loyalty shown in a customer account is one earned point per ₹100 of net purchases in the selected branch. Activity and sales history retain original transaction references. Stock valuation and gross margin use recorded catalogue costs. These are management estimates. The app does not implement FIFO, statutory filings or payment processing.
+- Reports use India business days for daily and monthly sales. Amounts in raw transaction, stock and customer CSVs are paise. GST CSV columns are rupees. The branch comparison respects staff assignments.
+- Offline billing needs a successful online sign-in and a loaded POS on the same trusted device. Product data, customers, the current cart and pending sales survive reload in the tab. While offline, bills appear under **Pending sale**. Reconnect for server numbering. The server rechecks price, access and available stock. A declined draft can be reviewed and submitted again. Uncertain requests retain their original idempotency key. The offline cache is local unencrypted browser storage. Use separate device profiles for separate operators.
 
-Increment 1 has no password login, cookie/reset flow, organisation write APIs or setup screens yet. Runtime access is read-only and session-validated. The migration runner applies approved local schema explicitly; integration tests apply it only to the isolated test database. Production databases are rejected. Never commit `.env`, `.env.db` or test credential files. No products, inventory or deployment are included. Stop for PM review before the next increment.
+## WhatsApp
 
-Owner authentication and initial business setup are documented in [Task 003 Increment 2](docs/TASK_003_INCREMENT_2_REPORT.md). Local password recovery uses the private ignored `work/local-mailbox/` directory; no external email service is configured. Never share or commit mailbox files.
+**Share invoice** creates a seven-day bearer link. **Open WhatsApp** fills in the message. The operator chooses whether to send it. A localhost link is useful for local verification. A customer on another device needs a reachable HTTPS origin. The local build creates no public invoice host.
 
-Product Catalogue Increment 1: use the native [Windows CMD setup and catalogue walkthrough](docs/TASK_004_RUN_WINDOWS_CMD.md). Catalogue data uses PostgreSQL FORCE RLS; images stay in private local storage. See the [implementation and verification report](docs/TASK_004_INCREMENT_1_REPORT.md) for scope and limitations.
+The official Graph API adapter runs from the scheduled Worker. With no provider configuration, messages remain queued. To configure a separately approved environment, use Worker-side secrets META_TOKEN, META_SECRET and META_VERIFY, and server-side settings META_PHONE and META_VERSION. META_PHONE is the official phone number ID. META_VERSION is an explicitly selected supported Graph API version. The webhook path is /api/meta. Campaigns use approved en_US templates with no parameters. Transaction templates use four ordered body parameters for the recipient name, invoice number, amount and invoice link. Reminder amounts are calculated from the current branch balance.
+
+Delivery state and attempts appear in **WhatsApp**. A signed STOP or UNSUBSCRIBE disables consent for the sending phone number across accounts associated with this shared messaging endpoint. Rate limits are retried with backoff. Ambiguous delivery is marked for review. Live recipients, Meta approval and paid messaging were outside the local tests.
+
+## Platform operator
+
+The separate /admin screen requires the ADMIN_KEY Worker secret. For local administration, choose your own long random key and put it in an untracked .dev.vars file as ADMIN_KEY. Restart Wrangler. Enter the key in the admin page to see tenant usage and change plan, access expiry or suspension. Trials last 14 days. Limits apply in D1 transactions. Expired and suspended tenants can read existing records, while business writes are blocked.
+
+## Local testing
+
+```powershell
+npx playwright install chromium
+npm test
+```
+
+The test runner builds the app, migrates a fresh temporary local D1 database, starts a local Worker, runs API and Chromium tests, then removes the test environment. An installed Chromium can also be selected via CHROMIUM_PATH. Synthetic fixtures use example.test addresses. No Cloudflare account, Meta account or real customer data is needed.
+
+## Backup and recovery
+
+Stop the local Worker before copying its data so D1 and R2 represent the same point in time. From the project folder run the following commands in separate backup and recovery workspaces.
+
+```powershell
+node scripts/backup.mjs backup ..\stich-backup-2026-12-04
+```
+
+In a fresh copy of this project with no existing .wrangler/state directory:
+
+```powershell
+node scripts/backup.mjs restore ..\stich-backup-2026-12-04
+npm run build
+npm run migrate
+npm run dev
+```
+
+Compare invoice counts, branch balances, a past PDF and an uploaded image with the source. Keep encrypted dated copies outside the workstation with restricted access. Local backups include hashed credentials and session records. Revoke restored sessions where appropriate. Sync pending browser drafts first because a server backup cannot recover unsent device drafts.
+
+For a future hosted release, establish a D1 recovery window and export schedule, copy R2 objects separately with retention, and rehearse a paired restore to isolated resources. Provider delivery, approved templates, printer layout, local-language PDFs, tax settings and production load require validation in their intended environment. See CHECKLIST.md for the verified scope.
+
+## Deploy from this GitHub branch
+
+In Cloudflare Workers & Pages, import this repository and select the **cloudflare-billing** production branch. Set the Worker name to **stich-bill-retail**, root directory to the repository root, build command to **npm run build**, and deploy command to **npm run deploy:cloud**. Use Node 24. Add build variables **STICH_D1_ID** (the UUID of the dedicated D1 database) and **STICH_R2_BUCKET** (the existing R2 bucket name). The deploy command checks the bucket, applies the D1 migrations, then publishes the Worker and its static assets. The Cloudflare build credential needs access to these resources. The resulting workers.dev address is the sign-in and registration URL.
