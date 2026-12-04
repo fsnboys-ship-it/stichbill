@@ -264,3 +264,28 @@ test("competing cashiers, changed prices and branch-scoped metrics", async () =>
   );
   assert.equal(invoice.data.items[0].price, 30000);
 });
+
+test("demo stock can be imported again after a test sale", async () => {
+  const { addDemoData } = await import("../scripts/add-demo-data.mjs");
+  const shop = client();
+  await shop("register", creds());
+  const { branch } = await shop("state");
+  const items = await addDemoData(shop, branch);
+  assert.equal(items.length, 6);
+  assert.ok(items.every((item) => item.stock === 5));
+  await shop("doc", {
+    key: randomUUID(),
+    kind: "sale",
+    branch,
+    lines: [{ variant: items[0].id, qty: 1 }],
+    payments: [{ method: "cash", amount: items[0].price }],
+  });
+  const again = await addDemoData(shop, branch);
+  assert.equal(
+    again.reduce((n, p) => n + p.stock, 0),
+    29,
+  );
+  const final = await shop("state");
+  assert.equal(final.contacts.length, 3);
+  assert.equal(final.docs.filter((d) => d.kind === "opening").length, 1);
+});
