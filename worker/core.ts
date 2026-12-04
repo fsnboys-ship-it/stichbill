@@ -47,7 +47,7 @@ export async function branch(e: Env, u: User, b: string) {
   return (
     (await one(
       e,
-      "select s.*,b.name branchName,b.id branchId from branches b join shops s on s.id=b.shop and s.t=b.t where b.t=? and b.id=? and (?='owner' or exists(select 1 from access a where a.t=b.t and a.branch=b.id and a.user=?))",
+      "select s.*,b.name branchName,b.id branchId,coalesce(p.phone,'') phone,coalesce(p.website,'') website,coalesce(p.instagram,'') instagram,coalesce(p.google_review,'') google_review from branches b join shops s on s.id=b.shop and s.t=b.t left join shop_details p on p.t=s.t and p.shop=s.id where b.t=? and b.id=? and (?='owner' or exists(select 1 from access a where a.t=b.t and a.branch=b.id and a.user=?))",
       u.t,
       b,
       u.role,
@@ -132,8 +132,18 @@ export async function login(r: Request, e: Env, register: boolean) {
       name,
       shop,
       branch: bn,
+      phone,
     } = z
-      .object({ business: label, name: label, shop: label, branch: label })
+      .object({
+        business: label,
+        name: label,
+        shop: label,
+        branch: label,
+        phone: z
+          .string()
+          .regex(/^\+?[0-9]{7,15}$|^$/)
+          .default(""),
+      })
       .parse(body);
     const t = id(),
       uid = id(),
@@ -166,6 +176,13 @@ export async function login(r: Request, e: Env, register: boolean) {
         shop,
       ),
       sql(e, "insert into branches values(?,?,?,?)", t, bid, sid, bn),
+      sql(
+        e,
+        "insert into shop_details(t,shop,phone) values(?,?,?)",
+        t,
+        sid,
+        phone,
+      ),
       sql(e, "insert into sessions values(?,?,?)", key, uid, now() + life),
       sql(
         e,

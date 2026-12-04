@@ -12,6 +12,7 @@ export interface State {
   payments: Row[];
   movements: Row[];
   staff: Row[];
+  salespeople: Row[];
   messages: Row[];
   campaigns: Row[];
   history: Row[];

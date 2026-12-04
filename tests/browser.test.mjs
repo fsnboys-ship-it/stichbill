@@ -32,11 +32,23 @@ test("browser onboarding, offline queue, reconnect, PDF, thermal print and manua
       .getByRole("button", { name: "Create shop and open billing" })
       .click();
     await expect(page.getByRole("heading", { name: "Billing" })).toBeVisible();
+    await expect(page.getByRole("img", { name: "StitchBill" })).toBeVisible();
+    await page.getByRole("button", { name: "New customer" }).click();
+    await page.getByLabel("Name", { exact: true }).fill("Lena Customer");
+    await page.getByLabel("Phone with country code").fill("9876543210");
+    await page.getByLabel("Email", { exact: true }).fill("lena@example.test");
+    await page.getByRole("button", { name: "Save customer" }).click();
+    await expect(
+      page.getByRole("option", { name: "Lena Customer" }),
+    ).toBeAttached();
     await page.getByRole("button", { name: "Expenses", exact: true }).click();
     await page.getByLabel("Amount paid ₹").fill("10");
     await page.getByRole("button", { name: "Save expense" }).click();
     await expect(page.getByText("₹10.00").first()).toBeVisible();
     await page.getByRole("button", { name: "Payroll", exact: true }).click();
+    await page.getByLabel("Monthly salary ₹").fill("500");
+    await page.getByRole("button", { name: "Save monthly salary" }).click();
+    await expect(page.getByText("₹500.00").first()).toBeVisible();
     await page.getByLabel("Amount paid ₹").fill("100");
     await page.getByRole("button", { name: "Save salary payment" }).click();
     await expect(page.getByText("₹100.00").first()).toBeVisible();
@@ -64,6 +76,16 @@ test("browser onboarding, offline queue, reconnect, PDF, thermal print and manua
           rate: 0,
           inclusive: true,
         },
+        {
+          sku: "DEN-L",
+          size: "L",
+          colour: "Blue",
+          price: 30000,
+          cost: 15000,
+          mrp: 30000,
+          rate: 0,
+          inclusive: true,
+        },
       ],
     });
     const s = await call("state");
@@ -71,7 +93,9 @@ test("browser onboarding, offline queue, reconnect, PDF, thermal print and manua
       key: crypto.randomUUID(),
       kind: "opening",
       branch: s.branch,
-      lines: [{ variant: s.products[0].id, qty: 8 }],
+      lines: [
+        { variant: s.products.find((p) => p.sku === "DEN-M").id, qty: 8 },
+      ],
     });
     await page.reload();
     await page.evaluate(() => navigator.serviceWorker.ready);
@@ -83,12 +107,17 @@ test("browser onboarding, offline queue, reconnect, PDF, thermal print and manua
     await page.reload();
     await page.getByRole("button", { name: "Create a bill" }).click();
     await page.getByRole("button", { name: /Denim jacket/ }).click();
+    await expect(
+      page.getByRole("button", { name: /L · Blue · 0 left/ }),
+    ).toBeDisabled();
+    await page.getByRole("button", { name: /M · Blue · 8 left/ }).click();
     await page.getByRole("button", { name: "Complete sale" }).click();
     await expect(
       page.getByRole("heading", { name: "Pending sale" }),
     ).toBeVisible();
     await expect(page.getByText(/^Invoice SB-/)).toHaveCount(0);
     await page.getByRole("button", { name: /Denim jacket/ }).click();
+    await page.getByRole("button", { name: /M · Blue · 8 left/ }).click();
     await page.getByRole("button", { name: "Complete sale" }).click();
     await expect(
       page.getByRole("heading", { name: "Pending sale" }),
@@ -102,7 +131,7 @@ test("browser onboarding, offline queue, reconnect, PDF, thermal print and manua
     ).toHaveCount(0);
     const updated = await call("state");
     assert.equal(updated.docs.filter((v) => v.kind === "sale").length, 2);
-    assert.equal(updated.products[0].stock, 6);
+    assert.equal(updated.products.find((p) => p.sku === "DEN-M").stock, 6);
     const pop = ctx.waitForEvent("page");
     await page.getByRole("link", { name: "Print Thermal" }).click();
     const printed = await pop;

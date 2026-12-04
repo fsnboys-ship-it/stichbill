@@ -91,6 +91,23 @@ test("local image isolation, subscription limits, opt-out, signed webhooks and p
     const owner = await reg(),
       other = await reg(),
       s = await (await api("state", null, owner)).json();
+    assert.ok(s.salespeople.some((person) => person.id === s.user.id));
+    assert.equal(
+      (await api("staff-salary", { user: s.user.id, amount: 50000 }, owner))
+        .status,
+      200,
+    );
+    assert.equal(
+      (await api("staff-salary", { user: s.user.id, amount: 50000 }, other))
+        .status,
+      404,
+    );
+    assert.equal(
+      (await (await api("state", null, owner)).json()).staff.find(
+        (person) => person.id === s.user.id,
+      ).salary,
+      50000,
+    );
     const expense = await (
       await api(
         "outgoings",
@@ -123,6 +140,104 @@ test("local image isolation, subscription limits, opt-out, signed webhooks and p
       )
     ).json();
     assert.ok(salary.id);
+    const supplier = (
+      await (
+        await api(
+          "master/contact",
+          { name: "Fabric Supplier", kind: "supplier" },
+          owner,
+        )
+      ).json()
+    ).id;
+    await api(
+      "master/product",
+      {
+        name: "Cotton shirt",
+        category: "Shirts",
+        department: "Men",
+        variants: [
+          {
+            sku: "CT-M",
+            size: "M",
+            colour: "White",
+            price: 20000,
+            cost: 10000,
+            mrp: 20000,
+            rate: 0,
+            inclusive: true,
+          },
+        ],
+      },
+      owner,
+    );
+    const product = (await (await api("state", null, owner)).json())
+      .products[0];
+    const draft = await (
+      await api(
+        "purchase-drafts",
+        {
+          branch: s.branch,
+          supplier,
+          lines: [{ variant: product.id, qty: 2, cost: 10000 }],
+        },
+        owner,
+      )
+    ).json();
+    assert.ok(draft.id);
+    assert.equal(
+      (await (await api("state", null, owner)).json()).products[0].stock,
+      0,
+    );
+    assert.equal(
+      (
+        await api(
+          "purchase-drafts",
+          {
+            id: draft.id,
+            branch: s.branch,
+            supplier,
+            lines: [{ variant: product.id, qty: 3, cost: 10000 }],
+          },
+          owner,
+        )
+      ).status,
+      200,
+    );
+    assert.equal(
+      (await api("purchase-drafts?branch=" + s.branch, null, other)).status,
+      403,
+    );
+    const validated = await (
+      await api("purchase-drafts/" + draft.id + "/validate", {}, owner)
+    ).json();
+    assert.ok(validated.id);
+    assert.equal(
+      (await (await api("state", null, owner)).json()).products[0].stock,
+      3,
+    );
+    assert.equal(
+      (
+        await (
+          await api("purchase-drafts/" + draft.id + "/validate", {}, owner)
+        ).json()
+      ).id,
+      validated.id,
+    );
+    assert.equal(
+      (
+        await api(
+          "purchase-drafts",
+          {
+            id: draft.id,
+            branch: s.branch,
+            supplier,
+            lines: [{ variant: product.id, qty: 4, cost: 10000 }],
+          },
+          owner,
+        )
+      ).status,
+      400,
+    );
     assert.equal(
       (
         await (

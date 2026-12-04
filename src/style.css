@@ -28,6 +28,17 @@ h2 {
   letter-spacing: 0.1em;
   font-size: 1.25rem;
 }
+.app-logo {
+  background: #fff;
+  border-radius: 10px;
+  padding: 6px;
+  width: 100%;
+}
+.app-logo img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
 .layout {
   display: grid;
   grid-template-columns: 210px minmax(0, 1fr);
@@ -107,6 +118,68 @@ header {
   grid-template-columns: minmax(0, 1.45fr) minmax(290px, 1fr);
   gap: 20px;
   align-items: start;
+}
+.mobile-cart-button,
+.mobile-close {
+  display: none;
+}
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: #102d2aba;
+}
+.modal-backdrop .panel {
+  width: min(100%, 560px);
+  max-height: 90vh;
+  overflow: auto;
+  margin: 0;
+}
+.flow-month {
+  display: grid;
+  grid-template-columns: 90px 1fr 1fr;
+  gap: 14px;
+  align-items: center;
+  margin: 12px 0;
+}
+.flow-bar {
+  height: 10px;
+  min-width: 2px;
+  border-radius: 10px;
+  background: #278b81;
+}
+.flow-bar.sold {
+  background: #15539e;
+}
+.week-chart {
+  height: 180px;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+.week-chart > div {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: end;
+  gap: 4px;
+  min-width: 0;
+}
+.week-chart strong {
+  font-size: 0.72rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.week-bar {
+  background: #278b81;
+  width: min(100%, 54px);
+  border-radius: 6px 6px 0 0;
 }
 .productgrid,
 .metrics {
@@ -270,6 +343,28 @@ p {
   }
   .pos {
     grid-template-columns: 1fr;
+  }
+  .mobile-cart-button,
+  .mobile-close {
+    display: inline-block;
+  }
+  .mobile-cart-button {
+    position: sticky;
+    bottom: 12px;
+    width: 100%;
+    z-index: 5;
+  }
+  .pos-checkout {
+    display: none;
+  }
+  .pos-checkout.open {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 15;
+    padding: 16px;
+    background: #f4f5ef;
+    overflow-y: auto;
   }
   .auth {
     grid-template-columns: 1fr;

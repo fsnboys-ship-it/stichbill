@@ -1,4 +1,4 @@
-const cacheName = "stich-shell-v1";
+const cacheName = "stich-shell-v2";
 self.addEventListener("install", (event) =>
   event.waitUntil(
     (async () => {
@@ -11,12 +11,22 @@ self.addEventListener("install", (event) =>
         (x) => x[1],
       );
       await cache.addAll(assets);
+      await cache.add("/stitchbill-logo.png");
       await self.skipWaiting();
     })(),
   ),
 );
 self.addEventListener("activate", (event) =>
-  event.waitUntil(self.clients.claim()),
+  event.waitUntil(
+    (async () => {
+      await Promise.all(
+        (await caches.keys())
+          .filter((key) => key.startsWith("stich-shell-") && key !== cacheName)
+          .map((key) => caches.delete(key)),
+      );
+      await self.clients.claim();
+    })(),
+  ),
 );
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
@@ -27,7 +37,10 @@ self.addEventListener("fetch", (event) => {
     !url.pathname.startsWith("/i/")
   )
     event.respondWith(fetch(event.request).catch(() => caches.match("/")));
-  else if (url.pathname.startsWith("/assets/"))
+  else if (
+    url.pathname.startsWith("/assets/") ||
+    url.pathname === "/stitchbill-logo.png"
+  )
     event.respondWith(
       caches.open(cacheName).then(async (c) => {
         const hit = await c.match(event.request);

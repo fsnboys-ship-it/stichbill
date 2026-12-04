@@ -84,10 +84,15 @@ test("local retailer workflow, stock, ledger, invoice, privacy and reporting", a
         name: "Sample Buyer",
         kind: "customer",
         phone: "10000000000",
+        email: "buyer@example.test",
         consent: true,
       })
     ).id;
   s = await owner("state");
+  assert.equal(
+    s.contacts.find((c) => c.id === customer).email,
+    "buyer@example.test",
+  );
   const v = s.products[0].id,
     doc = (kind, params) => ({ key: randomUUID(), kind, branch: b, ...params }),
     line = (qty) => [{ variant: v, qty }],
@@ -111,6 +116,7 @@ test("local retailer workflow, stock, ledger, invoice, privacy and reporting", a
   );
   const saleRequest = doc("sale", {
     party: customer,
+    seller: s.user.id,
     lines: line(2),
     payments: payment(100000),
   });
@@ -118,6 +124,7 @@ test("local retailer workflow, stock, ledger, invoice, privacy and reporting", a
   assert.deepEqual(await cashier("doc", saleRequest), sale);
   await cashier("doc", { ...saleRequest, discount: 100 }, 409);
   let d = await owner("invoice/" + sale.id);
+  assert.equal(d.data.salesperson.name, s.user.name);
   assert.equal(d.total, 210000);
   assert.equal(d.cgst, 5000);
   assert.equal(d.sgst, 5000);

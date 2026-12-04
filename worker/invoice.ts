@@ -28,6 +28,7 @@ export function strings(d: Record<string, any>) {
   return [
     shop.name,
     shop.branchName + " | " + shop.address,
+    shop.phone ? "Phone " + shop.phone : "",
     shop.gstin ? "GSTIN " + shop.gstin : "",
     d.kind === "sale"
       ? shop.mode === "Regular"
@@ -42,6 +43,7 @@ export function strings(d: Record<string, any>) {
     d.number + "   " + d.created.slice(0, 10),
     originalNumber ? "Reference " + originalNumber : "",
     contact?.name ?? "Walk-in customer",
+    d.data.salesperson?.name ? "Salesperson " + d.data.salesperson.name : "",
     [contact?.location, contact?.state, contact?.gstin]
       .filter(Boolean)
       .join(" | "),
@@ -177,6 +179,7 @@ export async function printDocument(
     h(shop.branchName) +
     " · " +
     h(shop.address) +
+    (shop.phone ? " · " + h(shop.phone) : "") +
     "</p><p>" +
     h(shop.state) +
     " " +
@@ -190,6 +193,9 @@ export async function printDocument(
     (originalNumber ? "<p>Original " + h(originalNumber) + "</p>" : "") +
     "<p>Bill to " +
     h(contact?.name ?? "Walk-in customer") +
+    (d.data.salesperson?.name
+      ? " · Salesperson " + h(d.data.salesperson.name)
+      : "") +
     "</p><p>" +
     h(
       [contact?.location, contact?.state, contact?.gstin]

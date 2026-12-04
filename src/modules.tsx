@@ -162,10 +162,28 @@ export function Contacts({
   return (
     <>
       <Panel title={supplier ? "Supplier accounts" : "Customer accounts"}>
+        <button
+          onClick={() =>
+            csv(
+              supplier ? "suppliers" : "customers",
+              list.map((p) => ({
+                name: p.name,
+                phone: p.phone,
+                email: p.email,
+                purchases: p.visits,
+                spent_rupees: (p.spend / 100).toFixed(2),
+              })),
+            )
+          }
+          disabled={!list.length}
+        >
+          Export CSV for Excel
+        </button>
         <Table
           headers={[
             "Name",
             "Phone",
+            ...(supplier ? [] : ["Email"]),
             "Balance at branch",
             supplier ? "" : "Loyalty points",
             "",
@@ -173,6 +191,7 @@ export function Contacts({
           rows={list.map((p) => [
             p.name,
             p.phone,
+            ...(supplier ? [] : [p.email]),
             money(p.balance),
             supplier ? "" : Math.max(0, Math.floor(p.spend / 10000)),
             <button onClick={() => set(p.id)}>View account</button>,
@@ -186,6 +205,16 @@ export function Contacts({
           fields={[
             field("name", "Name"),
             field("phone", "Phone with country code", true),
+            ...(supplier
+              ? []
+              : [
+                  {
+                    name: "email",
+                    title: "Email",
+                    type: "email",
+                    optional: true,
+                  },
+                ]),
             field("location", "Address", true),
             field("state", "State", true),
             field("gstin", "GSTIN", true),
@@ -257,6 +286,10 @@ export function Business({ s, reload }: Props) {
           fields={[
             field("name", "Shop name"),
             field("address", "Address", true),
+            field("phone", "Shop phone", true),
+            field("website", "Website", true),
+            field("instagram", "Instagram", true),
+            field("google_review", "Google review link", true),
             field("state", "State", true),
             select("mode", "GST registration", [
               "Unregistered",
@@ -651,6 +684,25 @@ export function Inventory({ s, reload }: Props) {
   return (
     <>
       <Panel title="Branch inventory">
+        <button
+          onClick={() =>
+            csv(
+              "inventory",
+              s.products.map((p) => ({
+                name: p.name,
+                sku: p.sku,
+                size: p.size,
+                colour: p.colour,
+                stock: p.stock,
+                price_rupees: (p.price / 100).toFixed(2),
+                cost_rupees: (p.cost / 100).toFixed(2),
+              })),
+            )
+          }
+          disabled={!s.products.length}
+        >
+          Export CSV for Excel
+        </button>
         <Table
           headers={[
             "SKU",

@@ -1,0 +1,238 @@
+import { useEffect, useState } from "react";
+import { api, money, type Row, type State, useTask } from "./lib";
+import { Panel, Table } from "./ui";
+
+type Line = { variant: string; qty: number; cost: number };
+export function PurchaseEntry({
+  s,
+  reload,
+}: {
+  s: State;
+  reload: () => Promise<void>;
+}) {
+  const [drafts, setDrafts] = useState<Row[]>([]),
+    [record, setRecord] = useState(""),
+    [supplier, setSupplier] = useState(""),
+    [variant, setVariant] = useState(""),
+    [qty, setQty] = useState(1),
+    [cost, setCost] = useState(0),
+    [note, setNote] = useState(""),
+    [lines, setLines] = useState<Line[]>([]),
+    [savedSnapshot, setSavedSnapshot] = useState(""),
+    task = useTask();
+  const snapshot = JSON.stringify({ supplier, note, lines });
+  const dirty = snapshot !== savedSnapshot;
+  async function load() {
+    setDrafts(await api("purchase-drafts?branch=" + s.branch));
+  }
+  useEffect(() => {
+    void task.run(load);
+  }, [s.branch]);
+  const pickVariant = (id: string) => {
+    setVariant(id);
+    setCost((s.products.find((p) => p.id === id)?.cost ?? 0) / 100);
+  };
+  const clear = () => {
+    setRecord("");
+    setSupplier("");
+    setVariant("");
+    setQty(1);
+    setCost(0);
+    setNote("");
+    setLines([]);
+    setSavedSnapshot("");
+  };
+  const edit = (d: Row) => {
+    setRecord(d.id);
+    setSupplier(d.supplier);
+    setLines(d.lines);
+    setNote(d.note);
+    setSavedSnapshot(
+      JSON.stringify({ supplier: d.supplier, note: d.note, lines: d.lines }),
+    );
+  };
+  const save = async () => {
+    const result = await api("purchase-drafts", {
+      id: record || undefined,
+      branch: s.branch,
+      supplier,
+      note,
+      lines,
+    });
+    setRecord(result.id);
+    setSavedSnapshot(snapshot);
+    await load();
+  };
+  const validate = async (id: string) => {
+    if (!confirm("Validate this purchase and add its stock to this branch?"))
+      return;
+    await api("purchase-drafts/" + id + "/validate", {});
+    clear();
+    await reload();
+    await load();
+  };
+  return (
+    <>
+      <Panel title={record ? "Edit purchase draft" : "New purchase"}>
+        <p>
+          Save a draft first. Validate it when the goods arrive; validation adds
+          stock to this branch.
+        </p>
+        <div className="actions">
+          <button onClick={clear}>New purchase</button>
+        </div>
+        <label>
+          Supplier
+          <select
+            value={supplier}
+            onChange={(e) => setSupplier(e.target.value)}
+          >
+            <option value="">Choose supplier</option>
+            {s.contacts
+              .filter((c) => c.kind === "supplier")
+              .map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+          </select>
+        </label>
+        {!s.contacts.some((c) => c.kind === "supplier") && (
+          <p>Add a supplier under the Suppliers tab first.</p>
+        )}
+        <div className="actions">
+          <label>
+            Product and size{" "}
+            <select
+              value={variant}
+              onChange={(e) => pickVariant(e.target.value)}
+            >
+              <option value="">Choose product</option>
+              {s.products.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} · {p.size} / {p.colour} · {p.sku}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Quantity{" "}
+            <input
+              type="number"
+              min="1"
+              step="1"
+              value={qty}
+              onChange={(e) => setQty(Number(e.target.value))}
+            />
+          </label>
+          <label>
+            Unit cost ₹{" "}
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={cost}
+              onChange={(e) => setCost(Number(e.target.value))}
+            />
+          </label>
+          <button
+            disabled={
+              !variant ||
+              !Number.isInteger(qty) ||
+              qty < 1 ||
+              lines.some((x) => x.variant === variant)
+            }
+            onClick={() => {
+              setLines([
+                ...lines,
+                { variant, qty, cost: Math.round(cost * 100) },
+              ]);
+              setVariant("");
+              setQty(1);
+              setCost(0);
+            }}
+          >
+            Add item
+          </button>
+        </div>
+        <Table
+          headers={[
+            "Product",
+            "Size",
+            "Quantity",
+            "Unit cost",
+            "Line total",
+            "",
+          ]}
+          rows={lines.map((line) => {
+            const p = s.products.find((x) => x.id === line.variant);
+            return [
+              p?.name ?? "Product",
+              (p?.size ?? "") + " / " + (p?.colour ?? ""),
+              line.qty,
+              money(line.cost),
+              money(line.cost * line.qty),
+              <button
+                key={line.variant}
+                onClick={() =>
+                  setLines(lines.filter((x) => x.variant !== line.variant))
+                }
+              >
+                Remove
+              </button>,
+            ];
+          })}
+        />
+        <label>
+          Notes{" "}
+          <input
+            value={note}
+            maxLength={400}
+            onChange={(e) => setNote(e.target.value)}
+          />
+        </label>
+        <div className="actions">
+          <button
+            disabled={!supplier || !lines.length || task.busy}
+            onClick={() => void task.run(save)}
+          >
+            Save draft
+          </button>
+          {!!record && (
+            <button
+              disabled={task.busy || dirty}
+              onClick={() => void task.run(() => validate(record))}
+            >
+              Validate and add stock
+            </button>
+          )}
+        </div>
+        {!!record && dirty && (
+          <p>Save changes before validating this purchase.</p>
+        )}
+        <p role="alert">{task.error}</p>
+      </Panel>
+      <Panel title="Purchase drafts">
+        <Table
+          headers={["Date", "Supplier", "Items", "Status", ""]}
+          rows={drafts.map((d) => [
+            d.created.slice(0, 10),
+            d.supplier_name,
+            d.lines.reduce((n: number, l: Line) => n + l.qty, 0),
+            d.status,
+            d.status === "draft" ? (
+              <div className="actions" key={d.id}>
+                <button onClick={() => edit(d)}>Edit</button>
+                <button onClick={() => void task.run(() => validate(d.id))}>
+                  Validate
+                </button>
+              </div>
+            ) : (
+              "Stock added"
+            ),
+          ])}
+        />
+      </Panel>
+    </>
+  );
+}

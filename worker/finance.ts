@@ -33,6 +33,7 @@ const schema = z.object({
   ]),
   key: z.uuid(),
   expectedActor: z.uuid().optional(),
+  seller: z.uuid().optional(),
   expectedTotal: cash.optional(),
   party: z.uuid().nullable().default(null),
   original: z.uuid().nullable().default(null),
@@ -98,6 +99,17 @@ export async function post(
     reverse = ["return", "cancel", "purchase-return"].includes(k),
     supplier = purchase || k.startsWith("purchase") || k === "supplier-payment",
     settle = k.endsWith("-payment");
+  const seller =
+    sale && a.seller
+      ? await one(
+          e,
+          "select u.id,u.name from users u where u.t=? and u.id=? and u.active=1 and (u.role='owner' or exists(select 1 from access a where a.t=u.t and a.user=u.id and a.branch=?))",
+          t,
+          a.seller,
+          b,
+        )
+      : null;
+  if (sale && a.seller && !seller) fail("Salesperson unavailable", 404);
   if (
     settle === Boolean(a.lines.length) ||
     new Set(a.lines.map((x) => x.variant)).size !== a.lines.length
@@ -254,6 +266,9 @@ export async function post(
         : null,
       items,
       note: a.note,
+      salesperson: sale
+        ? { id: seller?.id ?? u.id, name: seller?.name ?? u.name }
+        : old?.salesperson,
       interstate: old?.interstate ?? a.interstate,
       originalNumber: original?.number,
     });

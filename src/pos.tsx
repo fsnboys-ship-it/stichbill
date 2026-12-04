@@ -10,7 +10,7 @@ import {
   type Row,
 } from "./lib";
 import { quote } from "../worker/pricing";
-import { Panel } from "./ui";
+import { Form, Panel, field } from "./ui";
 type Cart = { variant: string; qty: number; discount: number }[];
 export function Receipt({ doc }: { doc: Row }) {
   const [share, set] = useState(""),
@@ -54,6 +54,11 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     [cart, setCart] = useState<Cart>([]),
     [query, q] = useState(""),
     [party, pick] = useState(""),
+    [customerSearch, searchCustomer] = useState(""),
+    [newCustomer, showNewCustomer] = useState(false),
+    [sizeProduct, chooseSize] = useState(""),
+    [showCheckout, setShowCheckout] = useState(false),
+    [seller, chooseSeller] = useState(s.user.id),
     [discount, disc] = useState(0),
     [inter, interstate] = useState(false),
     [method, pay] = useState("cash"),
@@ -82,6 +87,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
         if (d) {
           setCart(d.cart);
           pick(d.party);
+          chooseSeller(d.seller ?? s.user.id);
           disc(d.discount);
           interstate(d.inter);
           pay(d.method);
@@ -101,13 +107,14 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
       void store(key + "/draft", {
         cart,
         party,
+        seller,
         discount,
         inter,
         method,
         part,
         second,
       });
-  }, [ready, key, cart, party, discount, inter, method, part, second]);
+  }, [ready, key, cart, party, seller, discount, inter, method, part, second]);
   async function sync() {
     if (ref.current || !navigator.onLine) return;
     ref.current = true;
@@ -182,6 +189,19 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
         .toLowerCase()
         .includes(query.toLowerCase()),
     );
+  const groups = [...new Map(matched.map((p) => [p.product, p])).keys()].map(
+    (product) => matched.filter((p) => p.product === product),
+  );
+  const sizeOptions = variants.filter((p) => p.product === sizeProduct);
+  const customers = s.contacts.filter(
+    (p) =>
+      p.kind === "customer" &&
+      (p.id === party ||
+        [p.name, p.phone, p.email]
+          .join(" ")
+          .toLowerCase()
+          .includes(customerSearch.toLowerCase())),
+  );
   async function checkout() {
     if (!cart.length || error) throw Error("Add an item and check discounts");
     if (
@@ -210,6 +230,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
       expectedTotal: total,
       branch: s.branch,
       party: party || null,
+      seller,
       interstate: inter,
       discount,
       lines: cart,
@@ -222,6 +243,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     pick("");
     split(0);
     setReceipt(null);
+    setShowCheckout(false);
     tell("Saved on this device. An invoice number appears after confirmation.");
     await sync();
   }
@@ -247,42 +269,79 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
             }}
           />
           <div className="productgrid">
-            {matched.map((p) => (
-              <button
-                className="product"
-                key={p.id}
-                onClick={() => change(p.id, 1)}
-              >
-                {p.image && <img src={"/api/file/" + p.image} alt="" />}
-                <small>{p.brand || p.category}</small>
-                <strong>{p.name}</strong>
-                <span>
-                  {p.size} · {p.colour}
-                </span>
-                <b>{money(p.price)}</b>
-                <small>{p.stock} in stock</small>
-              </button>
-            ))}
+            {groups.map((group) => {
+              const p = group[0];
+              const stock = group.reduce((n, v) => n + v.stock, 0);
+              return (
+                <button
+                  className="product"
+                  key={p.product}
+                  disabled={stock <= 0}
+                  onClick={() =>
+                    group.length === 1 ? change(p.id, 1) : chooseSize(p.product)
+                  }
+                >
+                  {p.image && <img src={"/api/file/" + p.image} alt="" />}
+                  <small>{p.brand || p.category}</small>
+                  <strong>{p.name}</strong>
+                  <span>
+                    {group.length === 1
+                      ? p.size + " · " + p.colour
+                      : group.length + " sizes / colours"}
+                  </span>
+                  <b>{money(p.price)}</b>
+                  <small>{stock} in stock</small>
+                </button>
+              );
+            })}
           </div>
           {!matched.length && (
             <p>
-              Add a product in Catalogue, then receive or enter opening stock in
-              Inventory.
+              Add a product in Inventory → Products, then enter stock in
+              Inventory → Stock.
             </p>
           )}
         </Panel>
+        <button className="mobile-cart-button" onClick={() => setShowCheckout(true)}>View bill · {cart.length} items · {money(total)}</button>
+        <div className={"pos-checkout" + (showCheckout ? " open" : "")}>
         <Panel title="Current bill">
+          <button className="mobile-close" onClick={() => setShowCheckout(false)}>Back to products</button>
+          <label>
+            Search customers
+            <input
+              value={customerSearch}
+              onChange={(e) => searchCustomer(e.target.value)}
+              placeholder="Name, phone or email"
+            />
+          </label>
           <label>
             Customer
             <select value={party} onChange={(e) => pick(e.target.value)}>
               <option value="">Walk-in customer</option>
-              {s.contacts
-                .filter((p) => p.kind === "customer")
-                .map((p) => (
-                  <option key={p.id} value={p.id}>
+              {customers.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="button" onClick={() => showNewCustomer(true)}>
+            New customer
+          </button>
+          {party && <p>{s.contacts.find((p) => p.id === party)?.phone}</p>}
+          <label>
+            Salesperson
+            <select
+              value={seller}
+              onChange={(e) => chooseSeller(e.target.value)}
+            >
+              {(s.salespeople ?? [{ id: s.user.id, name: s.user.name }]).map(
+                (p) => (
+                  <option value={p.id} key={p.id}>
                     {p.name}
                   </option>
-                ))}
+                ),
+              )}
             </select>
           </label>
           {detailed.map((l) => (
@@ -328,6 +387,28 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
               onChange={(e) => disc(Math.round(Number(e.target.value) * 100))}
             />
           </label>
+          <div className="actions" aria-label="Quick discount">
+            {[0, 5, 10, 15].map((pct) => (
+              <button
+                type="button"
+                key={pct}
+                onClick={() =>
+                  disc(
+                    Math.round(
+                      (detailed.reduce(
+                        (n, l) => n + l.price * l.qty - l.discount,
+                        0,
+                      ) *
+                        pct) /
+                        100,
+                    ),
+                  )
+                }
+              >
+                {pct}% off
+              </button>
+            ))}
+          </div>
           <label>
             <input
               type="checkbox"
@@ -375,7 +456,58 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
           </button>
           <p role="status">{error || task.error || (!receipt && msg)}</p>
         </Panel>
+        </div>
       </div>
+      {sizeProduct && (
+        <div className="modal-backdrop" role="presentation">
+          <Panel title={"Choose size · " + sizeOptions[0]?.name}>
+            <div className="actions">
+              {sizeOptions.map((p) => (
+                <button
+                  key={p.id}
+                  disabled={p.stock <= 0}
+                  onClick={() => {
+                    change(p.id, 1);
+                    chooseSize("");
+                  }}
+                >
+                  {p.size} · {p.colour} · {p.stock} left
+                </button>
+              ))}
+            </div>
+            <button onClick={() => chooseSize("")}>Cancel</button>
+          </Panel>
+        </div>
+      )}
+      {newCustomer && (
+        <div className="modal-backdrop" role="presentation">
+          <Panel title="New customer">
+            <Form
+              fields={[
+                field("name", "Name"),
+                field("phone", "Phone with country code", true),
+                {
+                  name: "email",
+                  title: "Email",
+                  type: "email",
+                  optional: true,
+                },
+              ]}
+              action="Save customer"
+              submit={async (d) => {
+                const saved = await api("master/contact", {
+                  ...d,
+                  kind: "customer",
+                });
+                await reload();
+                pick(saved.id);
+                showNewCustomer(false);
+              }}
+            />
+            <button onClick={() => showNewCustomer(false)}>Cancel</button>
+          </Panel>
+        </div>
+      )}
       {receipt && <Receipt doc={receipt} />}{" "}
       {queue.map((i) => (
         <Panel key={i.body.key} title="Pending sale">

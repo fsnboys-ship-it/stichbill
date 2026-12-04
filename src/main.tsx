@@ -4,6 +4,9 @@ import { api, money, scope, store, type State, type Row, useTask } from "./lib";
 import { POS } from "./pos";
 import { Reports } from "./reports";
 import { Spending } from "./spending";
+import { ProductFlow } from "./product-flow";
+import { PurchaseHistory } from "./purchase-history";
+import { PurchaseEntry } from "./purchase-entry";
 import {
   Business,
   Catalogue,
@@ -133,7 +136,9 @@ function App() {
     return (
       <div className="auth">
         <div className="authbrand">
-          <b className="brand">STICH / BILL</b>
+          <div className="app-logo">
+            <img src="/stitchbill-logo.png" alt="StitchBill" />
+          </div>
           <h1>Your retail workspace.</h1>
           <p>Stock, sales and customer accounts for your shop.</p>
         </div>
@@ -147,6 +152,7 @@ function App() {
                     field("name", "Your name"),
                     field("shop", "Shop name"),
                     field("branch", "First branch"),
+                    field("phone", "Shop phone", true),
                   ]
                 : []),
               { name: "email", title: "Email", type: "email" },
@@ -186,8 +192,14 @@ function App() {
     props = { s, reload: () => refresh(s.branch) };
   const tabs: Record<string, string[]> = {
     Billing: ["New bill", "Sales history", "Sales returns"],
-    "Purchase entry / return": ["Purchases", "Purchase returns", "Suppliers"],
-    Inventory: ["Stock", "Products"],
+    "Purchase entry / return": [
+      "Purchases",
+      "Purchase returns",
+      "Purchase history",
+      "Supplier payments",
+      "Suppliers",
+    ],
+    Inventory: ["Stock", "Products", "Product flow"],
     Customers: ["Customer list", "Payments"],
     Settings: ["Business", "Staff", "WhatsApp"],
   };
@@ -199,10 +211,28 @@ function App() {
   const indiaDay = (value: string) =>
     new Date(new Date(value).getTime() + 19800000).toISOString().slice(0, 10);
   const today = indiaDay(new Date().toISOString());
+  const salesWeek = Array.from({ length: 7 }, (_, offset) => {
+    const date = new Date(Date.now() + 19800000 - (6 - offset) * 86400000)
+      .toISOString()
+      .slice(0, 10);
+    return {
+      date,
+      amount: s.docs
+        .filter(
+          (d) =>
+            ["sale", "return", "cancel"].includes(d.kind) &&
+            indiaDay(d.created) === date,
+        )
+        .reduce((n, d) => n + d.total, 0),
+    };
+  });
+  const weekMax = Math.max(1, ...salesWeek.map((d) => d.amount));
   return (
     <div className="layout">
       <aside>
-        <b className="brand">STICH / BILL</b>
+        <div className="app-logo">
+          <img src="/stitchbill-logo.png" alt="StitchBill" />
+        </div>
         <nav>
           {nav.map((n) => (
             <button
@@ -297,6 +327,23 @@ function App() {
                   </strong>
                 </div>
               </div>
+              <Panel title="Sales this week">
+                <div className="week-chart">
+                  {salesWeek.map((day) => (
+                    <div key={day.date}>
+                      <strong>{money(day.amount)}</strong>
+                      <div
+                        className="week-bar"
+                        style={{
+                          height:
+                            Math.max(4, (day.amount / weekMax) * 100) + "%",
+                        }}
+                      />
+                      <small>{day.date.slice(5)}</small>
+                    </div>
+                  ))}
+                </div>
+              </Panel>
               <Panel title="What would you like to do?">
                 <div className="actions">
                   <button onClick={() => open("Billing", "New bill")}>
@@ -321,6 +368,8 @@ function App() {
             <Sales {...props} />
           ) : screen === "Inventory" && selected === "Products" ? (
             <Catalogue {...props} />
+          ) : screen === "Inventory" && selected === "Product flow" ? (
+            <ProductFlow s={s} />
           ) : screen === "Inventory" ? (
             <Inventory {...props} />
           ) : screen === "Settings" && selected === "Business" ? (
@@ -332,7 +381,7 @@ function App() {
           ) : screen === "Expenses" ? (
             <Spending s={s} kind="expense" />
           ) : screen === "Payroll" ? (
-            <Spending s={s} kind="payroll" />
+            <Spending s={s} kind="payroll" reload={props.reload} />
           ) : screen === "Settings" && selected === "WhatsApp" ? (
             <Marketing {...props} />
           ) : screen === "Billing" && selected === "Sales returns" ? (
@@ -344,13 +393,16 @@ function App() {
             <Operations {...props} kinds={["customer-payment"]} />
           ) : screen === "Purchase entry / return" &&
             selected === "Purchases" ? (
-            <Operations
-              {...props}
-              kinds={["order", "receive", "supplier-payment"]}
-            />
+            <PurchaseEntry {...props} />
           ) : screen === "Purchase entry / return" &&
             selected === "Purchase returns" ? (
             <Operations {...props} kinds={["purchase-return"]} />
+          ) : screen === "Purchase entry / return" &&
+            selected === "Purchase history" ? (
+            <PurchaseHistory s={s} />
+          ) : screen === "Purchase entry / return" &&
+            selected === "Supplier payments" ? (
+            <Operations {...props} kinds={["supplier-payment"]} />
           ) : (
             <Contacts
               {...props}

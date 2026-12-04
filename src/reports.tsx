@@ -8,12 +8,27 @@ export function Reports({ s }: { s: State }) {
     [err, error] = useState(""),
     [branches, list] = useState<Row[]>([]),
     [expenses, setExpenses] = useState<Row[]>([]),
-    [payroll, setPayroll] = useState<Row[]>([]);
+    [payroll, setPayroll] = useState<Row[]>([]),
+    [range, chooseRange] = useState("month");
+  const day = (v: string) =>
+    new Date(new Date(v).getTime() + 19800000).toISOString().slice(0, 10);
+  const today = day(new Date().toISOString());
+  const start = new Date(today + "T00:00:00Z");
+  if (range === "week") start.setUTCDate(start.getUTCDate() - 6);
+  else if (range === "month") start.setUTCDate(1);
+  else if (range === "6months") {
+    start.setUTCDate(1);
+    start.setUTCMonth(start.getUTCMonth() - 5);
+  } else {
+    start.setUTCMonth(0);
+    start.setUTCDate(1);
+  }
+  const from = start.toISOString().slice(0, 10);
   useEffect(() => {
-    api("branches-report")
+    api("branches-report?from=" + from)
       .then(list)
       .catch((e) => error(e.message));
-    api("reports?branch=" + s.branch)
+    api("reports?branch=" + s.branch + "&from=" + from)
       .then(set)
       .catch((e) => error(e.message));
     api("outgoings?branch=" + s.branch + "&kind=expense")
@@ -23,17 +38,17 @@ export function Reports({ s }: { s: State }) {
       api("outgoings?branch=" + s.branch + "&kind=payroll")
         .then(setPayroll)
         .catch((e) => error(e.message));
-  }, [s]);
-  const sales = s.docs.filter((x) =>
-      ["sale", "return", "cancel"].includes(x.kind),
+  }, [s.branch, s.user.role, from]);
+  const sales = s.docs.filter(
+      (x) =>
+        ["sale", "return", "cancel"].includes(x.kind) && day(x.created) >= from,
     ),
-    day = (v: string) =>
-      new Date(new Date(v).getTime() + 19800000).toISOString().slice(0, 10),
-    today = day(new Date().toISOString()),
     sold = sum(sales, "base"),
     cost = sum(products, "cost"),
-    collections = s.payments.filter((x) =>
-      ["sale", "return", "cancel", "customer-payment"].includes(x.kind),
+    collections = s.payments.filter(
+      (x) =>
+        ["sale", "return", "cancel", "customer-payment"].includes(x.kind) &&
+        day(x.created) >= from,
     ),
     gst = sales.map((v) => ({
       number: v.number,
@@ -51,13 +66,7 @@ export function Reports({ s }: { s: State }) {
         "total",
       ),
     ],
-    [
-      "Sales this month",
-      sum(
-        sales.filter((v) => day(v.created).slice(0, 7) === today.slice(0, 7)),
-        "total",
-      ),
-    ],
+    ["Sales in selected period", sum(sales, "total")],
     ["Collections", sum(collections, "amount")],
     [
       "Customer credit",
@@ -69,7 +78,11 @@ export function Reports({ s }: { s: State }) {
     [
       "Net purchases",
       sum(
-        s.docs.filter((v) => ["receive", "purchase-return"].includes(v.kind)),
+        s.docs.filter(
+          (v) =>
+            ["receive", "purchase-return"].includes(v.kind) &&
+            day(v.created) >= from,
+        ),
         "total",
       ),
     ],
@@ -77,7 +90,7 @@ export function Reports({ s }: { s: State }) {
     [
       "Recorded expenses",
       sum(
-        expenses.filter((x) => !x.voided),
+        expenses.filter((x) => !x.voided && x.paid_on >= from),
         "amount",
       ),
     ],
@@ -86,15 +99,44 @@ export function Reports({ s }: { s: State }) {
           [
             "Salary payments",
             sum(
-              payroll.filter((x) => !x.voided),
+              payroll.filter((x) => !x.voided && x.paid_on >= from),
               "amount",
             ),
           ] as [string, number],
         ]
       : []),
   ];
+  const week = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(today + "T00:00:00Z");
+    d.setUTCDate(d.getUTCDate() - (6 - i));
+    const date = d.toISOString().slice(0, 10);
+    return {
+      date,
+      amount: sum(
+        sales.filter((x) => day(x.created) === date),
+        "total",
+      ),
+    };
+  });
+  const weekMax = Math.max(1, ...week.map((x) => x.amount));
+  const categoryTotals = new Map<string, number>();
+  for (const p of products) {
+    const category =
+      s.products.find((v) => v.sku === p.sku)?.category ?? "Other";
+    categoryTotals.set(category, (categoryTotals.get(category) ?? 0) + p.gross);
+  }
+  const categoryMax = Math.max(1, ...categoryTotals.values());
   return (
     <>
+      <label>
+        Report period{" "}
+        <select value={range} onChange={(e) => chooseRange(e.target.value)}>
+          <option value="week">Last 7 days</option>
+          <option value="month">This month</option>
+          <option value="6months">Last 6 months</option>
+          <option value="year">This year</option>
+        </select>
+      </label>
       <div className="metrics">
         {metrics.map(([k, n]) => (
           <div key={k}>
@@ -103,6 +145,39 @@ export function Reports({ s }: { s: State }) {
           </div>
         ))}
       </div>
+      <Panel title="Sales trend · last 7 days">
+        <div className="week-chart">
+          {week.map((x) => (
+            <div key={x.date}>
+              <strong>{money(x.amount)}</strong>
+              <div
+                className="week-bar"
+                style={{
+                  height: Math.max(4, (x.amount / weekMax) * 100) + "%",
+                }}
+              />
+              <small>{x.date.slice(5)}</small>
+            </div>
+          ))}
+        </div>
+      </Panel>
+      <Panel title="Sales by category">
+        {[...categoryTotals.entries()].map(([name, value]) => (
+          <div className="flow-month" key={name}>
+            <span>{name}</span>
+            <div>
+              <div
+                className="flow-bar"
+                style={{
+                  width: Math.max(2, (value / categoryMax) * 100) + "%",
+                }}
+              />
+            </div>
+            <strong>{money(value)}</strong>
+          </div>
+        ))}
+        {!categoryTotals.size && <p>No sales in this period.</p>}
+      </Panel>
       <Panel title={"Branch performance · " + s.shop.branchName}>
         <p>
           Gross margin {sold ? ((100 * (sold - cost)) / sold).toFixed(1) : "0"}%
@@ -129,13 +204,7 @@ export function Reports({ s }: { s: State }) {
       </Panel>
       <Panel title="Compare branches">
         <Table
-          headers={[
-            "Shop",
-            "Branch",
-            "Invoices",
-            "Net sales",
-            "Customer credit",
-          ]}
+          headers={["Shop", "Branch", "Invoices", "Net sales", "Credit change"]}
           rows={branches.map((b) => [
             b.shop,
             b.name,

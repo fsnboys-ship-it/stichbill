@@ -5,12 +5,18 @@ import { Form, Panel, Table, field, num, select } from "./ui";
 export function Spending({
   s,
   kind,
+  reload,
 }: {
   s: State;
   kind: "expense" | "payroll";
+  reload?: () => Promise<void>;
 }) {
   const [items, setItems] = useState<Row[]>([]),
     [version, update] = useState(0),
+    [month, chooseMonth] = useState(
+      new Date(Date.now() + 19800000).toISOString().slice(0, 7),
+    ),
+    [salaryStaff, chooseSalaryStaff] = useState(s.staff[0]?.id ?? ""),
     task = useTask();
   const isPayroll = kind === "payroll";
   useEffect(() => {
@@ -20,8 +26,48 @@ export function Spending({
   }, [s.branch, kind, version]);
   const today = new Date(Date.now() + 19800000).toISOString().slice(0, 10);
   const active = items.filter((x) => !x.voided);
+  const shown = isPayroll ? items.filter((x) => x.period === month) : items;
   return (
     <>
+      {isPayroll && (
+        <Panel title="Staff monthly salaries">
+          <Table
+            headers={["Staff", "Role", "Monthly salary", ""]}
+            rows={s.staff.map((person) => [
+              person.name,
+              person.role,
+              money(person.salary ?? 0),
+              <button
+                key={person.id}
+                onClick={() => chooseSalaryStaff(person.id)}
+              >
+                Set salary
+              </button>,
+            ])}
+          />
+          {!!salaryStaff && (
+            <Form
+              key={salaryStaff}
+              fields={[
+                num(
+                  "salary",
+                  "Monthly salary ₹",
+                  (s.staff.find((x) => x.id === salaryStaff)?.salary ?? 0) /
+                    100,
+                ),
+              ]}
+              action="Save monthly salary"
+              submit={async (d) => {
+                await api("staff-salary", {
+                  user: salaryStaff,
+                  amount: Math.round(d.salary * 100),
+                });
+                await reload?.();
+              }}
+            />
+          )}
+        </Panel>
+      )}
       <div className="metrics">
         <div>
           <small>
@@ -96,9 +142,19 @@ export function Spending({
       </Panel>
       <Panel title={isPayroll ? "Salary payments" : "Expense history"}>
         <p role="alert">{task.error}</p>
+        {isPayroll && (
+          <label>
+            Salary month{" "}
+            <input
+              type="month"
+              value={month}
+              onChange={(e) => chooseMonth(e.target.value)}
+            />
+          </label>
+        )}
         <button
-          disabled={!items.length}
-          onClick={() => csv(isPayroll ? "payroll" : "expenses", items)}
+          disabled={!shown.length}
+          onClick={() => csv(isPayroll ? "payroll" : "expenses", shown)}
         >
           Download CSV
         </button>
@@ -108,7 +164,7 @@ export function Spending({
               ? ["Date", "Month", "Staff", "Amount", "Paid by", "Note", ""]
               : ["Date", "Type", "Amount", "Paid by", "Note", ""]
           }
-          rows={items.map((x) => [
+          rows={shown.map((x) => [
             x.paid_on,
             isPayroll ? x.period : x.category,
             ...(isPayroll ? [x.staff_name] : []),

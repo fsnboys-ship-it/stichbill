@@ -21,6 +21,11 @@ import { master, state } from "./master";
 import { invoice, printDocument } from "./invoice";
 import { campaign, dispatch, webhook } from "./messages";
 import { listOutgoings, saveOutgoing, voidOutgoing } from "./outgoings";
+import {
+  listPurchaseDrafts,
+  savePurchaseDraft,
+  validatePurchaseDraft,
+} from "./purchase-drafts";
 async function handle(r: Request, e: Env) {
   const url = new URL(r.url),
     path = url.pathname,
@@ -108,6 +113,20 @@ async function handle(r: Request, e: Env) {
   }
   if (path === "/api/state" && m === "GET")
     return json(await state(e, u, url.searchParams.get("branch")));
+  if (path === "/api/purchase-drafts" && m === "GET")
+    return json(
+      await listPurchaseDrafts(e, u, url.searchParams.get("branch") ?? ""),
+    );
+  if (path === "/api/purchase-drafts" && m === "POST")
+    return json(await savePurchaseDraft(e, u, await r.json()));
+  if (
+    path.startsWith("/api/purchase-drafts/") &&
+    path.endsWith("/validate") &&
+    m === "POST"
+  )
+    return json(
+      await validatePurchaseDraft(e, u, z.uuid().parse(path.split("/")[3])),
+    );
   if (path === "/api/outgoings" && m === "GET")
     return json(
       await listOutgoings(
@@ -119,6 +138,25 @@ async function handle(r: Request, e: Env) {
     );
   if (path === "/api/outgoings" && m === "POST")
     return json(await saveOutgoing(e, u, await r.json()));
+  if (path === "/api/staff-salary" && m === "POST") {
+    permit(u, "owner");
+    const d = z
+      .object({ user: z.uuid(), amount: z.number().int().min(0).max(1e9) })
+      .parse(await r.json());
+    if (!(await one(e, "select id from users where t=? and id=?", u.t, d.user)))
+      fail("Staff member unavailable", 404);
+    await e.DB.batch([
+      sql(
+        e,
+        "insert into staff_salary(t,user,amount) values(?,?,?) on conflict(t,user) do update set amount=excluded.amount,updated=CURRENT_TIMESTAMP",
+        u.t,
+        d.user,
+        d.amount,
+      ),
+      audit(e, u, "salary setting", d.user),
+    ]);
+    return json({ ok: true });
+  }
   if (
     path.startsWith("/api/outgoings/") &&
     path.endsWith("/void") &&
@@ -129,10 +167,13 @@ async function handle(r: Request, e: Env) {
     return json(await exchange(e, u, await r.json()));
   if (path === "/api/branches-report" && m === "GET") {
     permit(u, "owner", "manager");
+    const from = url.searchParams.get("from") ?? "";
+    if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) fail("Invalid report date");
     return json(
       await rows(
         e,
-        "select b.id,b.name,s.name shop,coalesce(sum(case when d.kind in ('sale','return','cancel') then d.total else 0 end),0) sales,count(case when d.kind='sale' then 1 end) invoices,coalesce(sum(case when d.kind in ('sale','return','cancel','customer-payment') then d.credit else 0 end),0) outstanding from branches b join shops s on b.shop=s.id and s.t=b.t left join docs d on d.t=b.t and d.branch=b.id where b.t=? and (?='owner' or exists(select 1 from access a where a.t=b.t and a.user=? and a.branch=b.id)) group by b.id order by s.name,b.name",
+        "select b.id,b.name,s.name shop,coalesce(sum(case when d.kind in ('sale','return','cancel') then d.total else 0 end),0) sales,count(case when d.kind='sale' then 1 end) invoices,coalesce(sum(case when d.kind in ('sale','return','cancel','customer-payment') then d.credit else 0 end),0) outstanding from branches b join shops s on b.shop=s.id and s.t=b.t left join docs d on d.t=b.t and d.branch=b.id and d.created>=? where b.t=? and (?='owner' or exists(select 1 from access a where a.t=b.t and a.user=? and a.branch=b.id)) group by b.id order by s.name,b.name",
+        from,
         u.t,
         u.role,
         u.id,
@@ -142,12 +183,15 @@ async function handle(r: Request, e: Env) {
   if (path === "/api/reports" && m === "GET") {
     permit(u, "owner", "manager");
     const b = url.searchParams.get("branch") ?? "";
+    const from = url.searchParams.get("from") ?? "";
+    if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) fail("Invalid report date");
     await branch(e, u, b);
     const data = await rows(
       e,
-      "select v.sku,p.name,sum((case when d.kind='sale' then 1 else -1 end)*l.qty) units,sum((case when d.kind='sale' then 1 else -1 end)*l.cost*l.qty) cost,sum((case when d.kind='sale' then 1 else -1 end)*l.amount) gross from lines l join docs d on l.t=d.t and l.doc=d.id join variants v on v.id=l.variant and v.t=l.t join products p on p.id=v.product and p.t=v.t where d.t=? and d.branch=? and d.kind in ('sale','return','cancel') group by l.variant",
+      "select v.sku,p.name,sum((case when d.kind='sale' then 1 else -1 end)*l.qty) units,sum((case when d.kind='sale' then 1 else -1 end)*l.cost*l.qty) cost,sum((case when d.kind='sale' then 1 else -1 end)*l.amount) gross from lines l join docs d on l.t=d.t and l.doc=d.id join variants v on v.id=l.variant and v.t=l.t join products p on p.id=v.product and p.t=v.t where d.t=? and d.branch=? and d.kind in ('sale','return','cancel') and d.created>=? group by l.variant",
       u.t,
       b,
+      from,
     );
     return json(data);
   }

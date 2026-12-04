@@ -41,6 +41,7 @@ export async function state(e: Env, u: User, requested: string | null) {
     tenant,
     movements,
     payments,
+    salespeople,
   ] = await Promise.all([
     rows(
       e,
@@ -65,7 +66,7 @@ export async function state(e: Env, u: User, requested: string | null) {
     owner
       ? rows(
           e,
-          "select id,name,email,role,active,(select group_concat(branch) from access where t=u.t and user=u.id) branches from users u where t=?",
+          "select id,name,email,role,active,(select group_concat(branch) from access where t=u.t and user=u.id) branches,coalesce((select amount from staff_salary where t=u.t and user=u.id),0) salary from users u where t=?",
           u.t,
         )
       : [],
@@ -106,6 +107,12 @@ export async function state(e: Env, u: User, requested: string | null) {
       b,
       lead ? 1 : 0,
     ),
+    rows(
+      e,
+      "select u.id,u.name from users u where u.t=? and u.active=1 and (u.role='owner' or exists(select 1 from access a where a.t=u.t and a.user=u.id and a.branch=?)) order by u.name",
+      u.t,
+      b,
+    ),
   ]);
   return {
     user: u,
@@ -122,6 +129,7 @@ export async function state(e: Env, u: User, requested: string | null) {
     tenant,
     movements,
     payments,
+    salespeople,
   };
 }
 export async function master(e: Env, u: User, kind: string, body: any) {
@@ -138,6 +146,7 @@ export async function master(e: Env, u: User, kind: string, body: any) {
           .string()
           .regex(/^\+?[0-9]{7,15}$|^$/)
           .default(""),
+        email: z.union([email, z.literal("")]).default(""),
         location: optional,
         gstin: z
           .string()
@@ -167,7 +176,7 @@ export async function master(e: Env, u: User, kind: string, body: any) {
     ops = [
       sql(
         e,
-        "insert into contacts(t,id,kind,name,phone,location,groupname,birthday,anniversary,consent,gstin,state) values(?,?,?,?,?,?,?,?,?,?,?,?) on conflict(t,id) do update set name=excluded.name,phone=excluded.phone,location=excluded.location,groupname=excluded.groupname,birthday=excluded.birthday,anniversary=excluded.anniversary,consent=excluded.consent,gstin=excluded.gstin,state=excluded.state",
+        "insert into contacts(t,id,kind,name,phone,location,groupname,birthday,anniversary,consent,gstin,state,email) values(?,?,?,?,?,?,?,?,?,?,?,?,?) on conflict(t,id) do update set name=excluded.name,phone=excluded.phone,location=excluded.location,groupname=excluded.groupname,birthday=excluded.birthday,anniversary=excluded.anniversary,consent=excluded.consent,gstin=excluded.gstin,state=excluded.state,email=excluded.email",
         t,
         entity,
         d.kind,
@@ -180,6 +189,7 @@ export async function master(e: Env, u: User, kind: string, body: any) {
         +d.consent,
         d.gstin,
         d.state,
+        d.email,
       ),
     ];
   } else if (kind === "product") {
@@ -312,6 +322,13 @@ export async function master(e: Env, u: User, kind: string, body: any) {
         prefix: z.string().regex(/^[A-Z0-9]{1,8}$/),
         logo: optional,
         note: optional,
+        phone: z
+          .string()
+          .regex(/^\+?[0-9]{7,15}$|^$/)
+          .default(""),
+        website: optional,
+        instagram: optional,
+        google_review: optional,
         branchName: label.optional(),
       })
       .parse(body);
@@ -332,6 +349,16 @@ export async function master(e: Env, u: User, kind: string, body: any) {
         d.prefix,
         d.logo,
         d.note,
+      ),
+      sql(
+        e,
+        "insert into shop_details(t,shop,phone,website,instagram,google_review) values(?,?,?,?,?,?) on conflict(t,shop) do update set phone=excluded.phone,website=excluded.website,instagram=excluded.instagram,google_review=excluded.google_review",
+        t,
+        entity,
+        d.phone,
+        d.website,
+        d.instagram,
+        d.google_review,
       ),
     ];
     if (!d.id)
