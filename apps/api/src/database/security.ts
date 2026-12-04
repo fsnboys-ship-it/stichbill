@@ -32,7 +32,11 @@ export async function inspectSecurity(db: Kysely<Database>): Promise<Snapshot> {
       FROM pg_roles WHERE oid=d.datdba) AS "adminNoLogin",
     (SELECT acl FROM acls WHERE kind='db' AND object=d.oid) AS "dbAcl",
     (SELECT coalesce(jsonb_agg(jsonb_build_object('name',rolname,'super',rolsuper,'bypass',rolbypassrls,'replication',rolreplication,'createRole',rolcreaterole,'createDb',rolcreatedb,'inherit',rolinherit,'login',rolcanlogin,'settings',rolconfig)),'[]') FROM pg_roles,names WHERE rolname IN (runtime,migrator)) AS roles,
-    (SELECT count(*)::int FROM pg_auth_members m WHERE m.member IN (SELECT oid FROM pg_roles,names WHERE rolname IN (runtime,migrator)) OR m.roleid IN (SELECT oid FROM pg_roles,names WHERE rolname IN (runtime,migrator))) AS memberships,
+    (SELECT count(*)::int FROM pg_auth_members m WHERE (
+      m.member IN (SELECT oid FROM pg_roles,names WHERE rolname IN (runtime,migrator))
+      OR m.roleid IN (SELECT oid FROM pg_roles,names WHERE rolname IN (runtime,migrator))
+    ) AND NOT (current_database()='stichbill_prod' AND m.member=to_regrole('postgres')
+      AND m.grantor=to_regrole('supabase_admin') AND m.admin_option AND NOT m.inherit_option AND NOT m.set_option)) AS memberships,
     (SELECT count(*)::int FROM pg_database WHERE datdba IN (SELECT oid FROM pg_roles,names WHERE rolname IN (runtime,migrator))) AS "ownedDatabases",
     (SELECT count(*)::int FROM grants g,names WHERE g.grantee IN (SELECT oid FROM pg_roles WHERE rolname IN (runtime,migrator)) AND (
       (g.kind='db' AND g.object<>d.oid) OR

@@ -17,6 +17,12 @@ async function start() {
 }
 
 export default async function handler(request, response) {
+  const url = new URL(request.url, 'http://localhost');
+  const route = url.searchParams.get('stichbillRoute');
+  if (url.pathname === '/api/stichbill' && route) url.pathname = `/api/v1/${route}`;
+  url.searchParams.delete('stichbillRoute');
+  request.url = url.pathname + url.search;
+
   server ??= start().catch(error => {
     server = undefined;
     throw error;

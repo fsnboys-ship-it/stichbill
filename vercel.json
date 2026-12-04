@@ -5,8 +5,11 @@
   "buildCommand": "npm run build --workspace @stichbill/api && npm run build --workspace @stichbill/api-client && npm run build --workspace @stichbill/web -- --mode hosted",
   "outputDirectory": "apps/web/dist",
   "regions": ["bom1"],
+  "rewrites": [
+    { "source": "/api/v1/:path*", "destination": "/api/stichbill?stichbillRoute=:path*" }
+  ],
   "functions": {
-    "api/[...path].mjs": {
+    "api/stichbill.mjs": {
       "maxDuration": 20
     }
   }
