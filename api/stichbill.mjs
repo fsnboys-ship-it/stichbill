@@ -18,6 +18,7 @@ async function start() {
 
 export default async function handler(request, response) {
   const url = new URL(request.url, 'http://localhost');
+  // Vercel also adds the rewrite's named capture to the query string.
   const route = url.searchParams.get('stichbillRoute');
   if (url.pathname === '/api/stichbill' && route) url.pathname = `/api/v1/${route}`;
   url.searchParams.delete('stichbillRoute');

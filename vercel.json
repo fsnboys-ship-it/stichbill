@@ -6,7 +6,7 @@
   "outputDirectory": "apps/web/dist",
   "regions": ["bom1"],
   "rewrites": [
-    { "source": "/api/v1/:path*", "destination": "/api/stichbill?stichbillRoute=:path*" }
+    { "source": "/api/v1/:stichbillRoute*", "destination": "/api/stichbill?stichbillRoute=:stichbillRoute*" }
   ],
   "functions": {
     "api/stichbill.mjs": {
