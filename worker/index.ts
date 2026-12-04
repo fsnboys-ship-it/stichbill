@@ -283,19 +283,28 @@ async function handle(r: Request, e: Env) {
     } else if (size < 10 || bytes[size - 2] !== 255 || bytes[size - 1] !== 217)
       fail("Invalid JPEG");
     const f = id();
-    await e.FILES.put(u.t + "/" + f, bytes, {
-      httpMetadata: { contentType: png ? "image/png" : "image/jpeg" },
-    });
+    await sql(
+      e,
+      "insert into files(t,id,content_type,bytes) values(?,?,?,?)",
+      u.t,
+      f,
+      png ? "image/png" : "image/jpeg",
+      bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+    ).run();
     return json({ id: f });
   }
   if (path.startsWith("/api/file/") && m === "GET") {
     const f = z.uuid().parse(path.slice(10)),
-      obj = await e.FILES.get(u.t + "/" + f);
+      obj = await one(
+        e,
+        "select content_type,bytes from files where t=? and id=?",
+        u.t,
+        f,
+      );
     if (!obj) fail("Image unavailable", 404);
-    return new Response(obj.body, {
+    return new Response(new Uint8Array(obj.bytes), {
       headers: {
-        "Content-Type":
-          obj.httpMetadata?.contentType ?? "application/octet-stream",
+        "Content-Type": obj.content_type,
         "X-Content-Type-Options": "nosniff",
         "Cache-Control": "private,no-store",
       },

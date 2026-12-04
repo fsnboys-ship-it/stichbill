@@ -23,7 +23,7 @@ test("GST modes, interstate supply, inclusive price and rounded bill discounts",
   );
   assert.throws(() => quote([l], 10501, true, false));
 });
-test("local R2 isolation, subscription limits, opt-out, signed webhooks and provider retries", async () => {
+test("local image isolation, subscription limits, opt-out, signed webhooks and provider retries", async () => {
   const tmp = await mkdtemp(join(tmpdir(), "stich-bindings-"));
   let proxy;
   try {
@@ -102,7 +102,18 @@ test("local R2 isolation, subscription limits, opt-out, signed webhooks and prov
       )
     ).json();
     assert.ok(file.id);
-    assert.equal((await api("file/" + file.id, null, owner)).status, 200);
+    const image = await api("file/" + file.id, null, owner);
+    assert.equal(image.status, 200);
+    assert.equal(image.headers.get("content-type"), "image/png");
+    assert.deepEqual(
+      new Uint8Array(await image.arrayBuffer()),
+      Uint8Array.from(
+        Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZlCMAAAAASUVORK5CYII=",
+          "base64",
+        ),
+      ),
+    );
     assert.equal((await api("file/" + file.id, null, other)).status, 404);
     assert.equal((await api("admin", null, owner)).status, 403);
     assert.equal(

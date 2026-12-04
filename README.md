@@ -1,6 +1,6 @@
 # STICH BILL
 
-Local-first retail workspace for clothing shops. Sign-in opens **Point of sale**. Cloudflare Workers serves the React app and API. D1 holds business records, R2 holds uploaded logos and photos, and IndexedDB holds branch-scoped offline drafts.
+Local-first retail workspace for clothing shops. Sign-in opens **Point of sale**. Cloudflare Workers serves the React app and API. D1 holds business records and uploaded logos and photos (PNG or JPEG, up to 2 MB each). IndexedDB holds branch-scoped offline drafts.
 
 ## Start on Windows
 
@@ -13,7 +13,7 @@ npm run migrate
 npm run dev
 ```
 
-Open the localhost address printed by Wrangler. Choose **Create a business account** and enter your own business, shop and branch names. Use a password of at least 12 characters. Wrangler emulates the database and file store on your computer. Keep the terminal open while using the app. The included config uses a local database identifier. Development commands only address local resources.
+Open the localhost address printed by Wrangler. Choose **Create a business account** and enter your own business, shop and branch names. Use a password of at least 12 characters. Wrangler emulates D1 on your computer. Keep the terminal open while using the app. The included config uses a local database identifier. Development commands only address local resources.
 
 ## Make your first bill
 
@@ -55,7 +55,7 @@ The test runner builds the app, migrates a fresh temporary local D1 database, st
 
 ## Backup and recovery
 
-Stop the local Worker before copying its data so D1 and R2 represent the same point in time. From the project folder run the following commands in separate backup and recovery workspaces.
+Stop the local Worker before copying its D1 data. From the project folder run the following commands in separate backup and recovery workspaces.
 
 ```powershell
 node scripts/backup.mjs backup ..\stich-backup-2026-12-04
@@ -72,8 +72,8 @@ npm run dev
 
 Compare invoice counts, branch balances, a past PDF and an uploaded image with the source. Keep encrypted dated copies outside the workstation with restricted access. Local backups include hashed credentials and session records. Revoke restored sessions where appropriate. Sync pending browser drafts first because a server backup cannot recover unsent device drafts.
 
-For a future hosted release, establish a D1 recovery window and export schedule, copy R2 objects separately with retention, and rehearse a paired restore to isolated resources. Provider delivery, approved templates, printer layout, local-language PDFs, tax settings and production load require validation in their intended environment. See CHECKLIST.md for the verified scope.
+For a hosted release, establish a D1 recovery window and export schedule covering records and images, and rehearse a restore to an isolated database. Provider delivery, approved templates, printer layout, local-language PDFs, tax settings and production load require validation in their intended environment. See CHECKLIST.md for the verified scope.
 
 ## Deploy from this GitHub branch
 
-In Cloudflare Workers & Pages, import this repository and select the **cloudflare-billing** production branch. Set the Worker name to **stich-bill-retail**, root directory to the repository root, build command to **npm run build**, and deploy command to **npm run deploy:cloud**. Use Node 24. Add build variables **STICH_D1_ID** (the UUID of the dedicated D1 database) and **STICH_R2_BUCKET** (the existing R2 bucket name). The deploy command checks the bucket, applies the D1 migrations, then publishes the Worker and its static assets. The Cloudflare build credential needs access to these resources. The resulting workers.dev address is the sign-in and registration URL.
+In Cloudflare Workers & Pages, import this repository and select the **cloudflare-billing** production branch. Set the Worker name to **stich-bill-retail**, root directory to the repository root, build command to **npm run build**, and deploy command to **npm run deploy:cloud**. Use Node 24. Add build variable **STICH_D1_ID** (the UUID of the dedicated D1 database). The deploy command applies the D1 migrations, then publishes the Worker and its static assets. The Cloudflare build credential needs access to D1. The resulting workers.dev address is the sign-in and registration URL.

@@ -130,13 +130,18 @@ export async function printDocument(
   const key = d.data.shop.logo;
   let logo = "";
   if (typeof key === "string" && /^[\w-]{36}$/.test(key)) {
-    const f = await e.FILES.get(d.t + "/" + key);
+    const f = await one(
+      e,
+      "select content_type,bytes from files where t=? and id=?",
+      d.t,
+      key,
+    );
     if (f) {
-      const bytes = new Uint8Array(await f.arrayBuffer());
+      const bytes = new Uint8Array(f.bytes);
       let bin = "";
       for (let i = 0; i < bytes.length; i += 16384)
         bin += String.fromCharCode(...bytes.subarray(i, i + 16384));
-      logo = "data:" + f.httpMetadata?.contentType + ";base64," + btoa(bin);
+      logo = "data:" + f.content_type + ";base64," + btoa(bin);
     }
   }
   if (format === "pdf") return renderPDF(d, logo);

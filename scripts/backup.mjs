@@ -1,4 +1,4 @@
-// Stop Wrangler before copying its paired local D1 and R2 persistence directory.
+// Stop Wrangler before copying the local D1 persistence directory.
 import { cp, mkdir, access, stat } from "node:fs/promises";
 import { resolve, join, relative, isAbsolute } from "node:path";
 const [action, folder] = process.argv.slice(2),

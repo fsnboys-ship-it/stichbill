@@ -1,7 +1,6 @@
 import { z } from "zod";
 export interface Env {
   DB: D1Database;
-  FILES: R2Bucket;
   ASSETS: Fetcher;
   ADMIN_KEY?: string;
   META_TOKEN?: string;
