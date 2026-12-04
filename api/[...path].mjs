@@ -1,0 +1,35 @@
+import { createApp } from '../apps/api/dist/app.js';
+import { readProductionConfig } from '../apps/api/dist/config.js';
+
+let server;
+
+async function start() {
+  const { app } = await createApp(readProductionConfig(), { logger: false, verifyDatabase: true });
+  try {
+    await app.init();
+    const fastify = app.getHttpAdapter().getInstance();
+    await fastify.ready();
+    return fastify;
+  } catch (error) {
+    await app.close();
+    throw error;
+  }
+}
+
+export default async function handler(request, response) {
+  server ??= start().catch(error => {
+    server = undefined;
+    throw error;
+  });
+  try {
+    const fastify = await server;
+    fastify.routing(request, response);
+  } catch (error) {
+    const detail = error instanceof Error && error.message.startsWith('Unsafe database configuration')
+      ? error.message
+      : 'Check production database connectivity and configuration.';
+    console.error('Stichbill API unavailable.', detail);
+    response.writeHead(503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    response.end(JSON.stringify({ message: 'Service unavailable.' }));
+  }
+}

@@ -9,7 +9,7 @@ type Role = { name: string; super: boolean; bypass: boolean; replication: boolea
 type Relation = { schema: string; name: string; kind: string; owner: string; rls: boolean; force: boolean; acl: Grant[]; columnAcl: boolean };
 type Policy = { table: string; name: string; command: string; permissive: boolean; roles: string[]; using: string | null; check: string | null };
 type FunctionInfo = { schema: string; name: string; args: string; owner: string; definer: boolean; language: string; volatility: string; settings: string[] | null; body: string; acl: Grant[]; executable: boolean };
-type Snapshot = { database: string; currentUser: string; admin: string; adminSafe: boolean; dbAcl: Grant[]; roles: Role[]; memberships: number; ownedDatabases: number; unexpectedSystemPrivileges: number; unexpectedOwnership: number;
+type Snapshot = { database: string; currentUser: string; admin: string; adminSafe: boolean; adminNoLogin?: boolean; dbAcl: Grant[]; roles: Role[]; memberships: number; ownedDatabases: number; unexpectedSystemPrivileges: number; unexpectedOwnership: number;
   schemas: {name:string;owner:string;acl:Grant[]}[]; relations: Relation[]; policies: Policy[]; functions: FunctionInfo[]; defaults: {schema:string;kind:string;acl:Grant[]}[] };
 
 // Static catalog SQL only. The same implementation is used before provisioning and by readiness.
@@ -28,6 +28,8 @@ export async function inspectSecurity(db: Kysely<Database>): Promise<Snapshot> {
     ), acls AS (SELECT kind,object,jsonb_agg(jsonb_build_object('role',CASE WHEN grantee=0 THEN 'PUBLIC' ELSE pg_get_userbyid(grantee) END,'privilege',privilege_type,'grantable',is_grantable,'grantor',pg_get_userbyid(grantor))) AS acl FROM grants GROUP BY kind,object)
     SELECT current_database() AS database,current_user AS "currentUser",pg_get_userbyid(d.datdba) AS admin,
     (SELECT rolsuper AND rolcanlogin FROM pg_roles WHERE oid=d.datdba) AS "adminSafe",
+    (SELECT NOT (rolsuper OR rolcanlogin OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication OR rolinherit)
+      FROM pg_roles WHERE oid=d.datdba) AS "adminNoLogin",
     (SELECT acl FROM acls WHERE kind='db' AND object=d.oid) AS "dbAcl",
     (SELECT coalesce(jsonb_agg(jsonb_build_object('name',rolname,'super',rolsuper,'bypass',rolbypassrls,'replication',rolreplication,'createRole',rolcreaterole,'createDb',rolcreatedb,'inherit',rolinherit,'login',rolcanlogin,'settings',rolconfig)),'[]') FROM pg_roles,names WHERE rolname IN (runtime,migrator)) AS roles,
     (SELECT count(*)::int FROM pg_auth_members m WHERE m.member IN (SELECT oid FROM pg_roles,names WHERE rolname IN (runtime,migrator)) OR m.roleid IN (SELECT oid FROM pg_roles,names WHERE rolname IN (runtime,migrator))) AS memberships,
@@ -74,7 +76,9 @@ for(const table of ['memberships','membership_roles','membership_scopes','member
 }
 export function validateSecurity(s: Snapshot, mode: 'provision'|'ready', expectedAdmin?: string, allowLegacyDefaults=false): 'fresh'|'provisioned'|'schema' {
   const runtime=`${s.database}_runtime`, migrator=`${s.database}_migrator`;
-  requireSafe(s.adminSafe && ![runtime,migrator].includes(s.admin) && (!expectedAdmin || s.admin===expectedAdmin),'administrator ownership');
+  // Supabase has a managed administrator. The dedicated application database has its own NOLOGIN owner.
+  const dedicatedSupabase = s.database === 'stichbill_prod' && s.admin === 'stichbill_prod_owner' && s.adminNoLogin;
+  requireSafe((s.adminSafe || dedicatedSupabase) && ![runtime,migrator].includes(s.admin) && (!expectedAdmin || s.admin===expectedAdmin),'administrator ownership');
   requireSafe(mode!=='ready' || s.currentUser===runtime,'runtime identity');
   requireSafe(s.memberships===0 && s.ownedDatabases===0 && s.unexpectedSystemPrivileges===0 && s.unexpectedOwnership===0,'role membership or database ownership');
   for(const r of s.roles) requireSafe(!r.super && !r.bypass && !r.replication && !r.createRole && !r.createDb && !r.inherit && r.login && !r.settings?.length,'role attributes');

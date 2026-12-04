@@ -13,6 +13,8 @@ import type { Database } from '../database/connection.js';
 import { withTenantContext } from '../database/tenant-context.js';
 import { digest, hashPassword, secret, verifyPassword } from './password.js';
 export type ResetDelivery = (email: string, token: string) => Promise<void>;
+const localOrigins = ['http://127.0.0.1:5173', 'http://localhost:5173', 'http://127.0.0.1:3001', 'http://localhost:3001'];
+type AuthOptions = { deliverReset?: ResetDelivery; productionOrigin?: string };
 const email = z.string().trim().toLowerCase().email().max(254);
 const password = z.string().min(12).max(128);
 const credentials = z.object({ email, password }).strict();
@@ -27,22 +29,26 @@ const session = (request: FastifyRequest) => {
   return tokenSchema.safeParse(value).success ? value! : '';
 };
 function safeEqual(a: string, b: string) {
-  return a.length === 64 && b.length === 64 && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+  return tokenSchema.safeParse(a).success && tokenSchema.safeParse(b).success && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 }
-export function registerAuthRoutes(server: FastifyInstance, db: Kysely<Database>, deliverReset: ResetDelivery) {
-  void server.register(async scoped => { configureAuthRoutes(scoped, db, deliverReset); });
+export function registerAuthRoutes(server: FastifyInstance, db: Kysely<Database>, options: AuthOptions) {
+  void server.register(async scoped => { configureAuthRoutes(scoped, db, options); });
 }
-function configureAuthRoutes(server: FastifyInstance, db: Kysely<Database>, deliverReset: ResetDelivery) {
+function configureAuthRoutes(server: FastifyInstance, db: Kysely<Database>, options: AuthOptions) {
   server.setErrorHandler((_error, _request, reply) => {
     // Database details, request bodies, credentials and cookies must never reach error logs.
     void reply.code(503).send(generic);
   });
+  const origins = options.productionOrigin ? [options.productionOrigin] : localOrigins;
+  const clientIp = (request: FastifyRequest) => options.productionOrigin
+    ? String(request.headers['x-vercel-forwarded-for'] ?? request.ip)
+    : request.ip;
   // Dummy verification uses the same cost as a real account, without a per-request hash.
   const dummy = hashPassword(secret());
   const sessionRows = async (request: FastifyRequest) => (await sql<{identity_id: string; tenant_id: string | null; business_name: string | null}>`select * from auth.session_info(${digest(session(request))})`.execute(db)).rows;
   const limited = async (request: FastifyRequest, address: string, operation: string) => {
-    // Do not trust forwarded IP headers. PostgreSQL buckets coordinate all API processes.
-    const ip = (await sql<{allowed: boolean}>`select auth.throttle(${digest(operation + ':ip:' + request.ip)},40) as allowed`.execute(db)).rows[0]?.allowed;
+    // Vercel supplies its own forwarded IP header. PostgreSQL buckets coordinate all API processes.
+    const ip = (await sql<{allowed: boolean}>`select auth.throttle(${digest(operation + ':ip:' + clientIp(request))},40) as allowed`.execute(db)).rows[0]?.allowed;
     const account = (await sql<{allowed: boolean}>`select auth.throttle(${digest(operation + ':account:' + address)},5) as allowed`.execute(db)).rows[0]?.allowed;
     return ip && account;
   };
@@ -51,7 +57,7 @@ function configureAuthRoutes(server: FastifyInstance, db: Kysely<Database>, deli
     reply.header('Cache-Control', 'no-store').header('Referrer-Policy', 'no-referrer').header('X-Content-Type-Options', 'nosniff');
     if (request.method === 'GET') return;
     const origin = request.headers.origin;
-    if (!origin || !['http://127.0.0.1:5173', 'http://localhost:5173', 'http://127.0.0.1:3001', 'http://localhost:3001'].includes(origin) ||
+    if (!origin || !origins.includes(origin) ||
         request.headers['sec-fetch-site'] === 'cross-site' ||
         !safeEqual(cookies(request)['__Host-stich-csrf'] ?? '', String(request.headers['x-csrf-token'] ?? ''))) {
       return reply.code(403).send(generic);
@@ -125,6 +131,8 @@ function configureAuthRoutes(server: FastifyInstance, db: Kysely<Database>, deli
     return { message: 'Signed out.' };
   });
   server.post('/api/v1/auth/recover', async (request, reply) => {
+    const deliverReset = options.deliverReset;
+    if (!deliverReset) return reply.code(503).send({ message: 'Password recovery email is unavailable.' });
     const parsed = z.object({ email }).strict().safeParse(request.body);
     if (!parsed.success) return reply.code(400).send(generic);
     if (!await limited(request, parsed.data.email, 'recover')) return reply.code(429).send(generic);
@@ -137,7 +145,7 @@ function configureAuthRoutes(server: FastifyInstance, db: Kysely<Database>, deli
   server.post('/api/v1/auth/reset', async (request, reply) => {
     const parsed = z.object({ token: tokenSchema, password }).strict().safeParse(request.body);
     if (!parsed.success) return reply.code(400).send(generic);
-    if (!await limited(request, request.ip, 'reset')) return reply.code(429).send(generic);
+    if (!await limited(request, clientIp(request), 'reset')) return reply.code(429).send(generic);
     const encoded = await hashPassword(parsed.data.password);
     const ok = (await sql<{ok: boolean}>`select auth.reset_password(${digest(parsed.data.token)},${encoded}) as ok`.execute(db)).rows[0]?.ok;
     if (!ok) return reply.code(400).send(generic);

@@ -83,7 +83,7 @@ export function OwnerAccess() {
     {['login', 'register', 'recover'].includes(view) && <nav aria-label="Account access" className="mt-4 flex flex-wrap gap-2">
       {view !== 'login' && <button disabled={busy} onClick={() => change('login')} className="min-h-11 px-2 text-indigo-700">Sign in</button>}
       {view !== 'register' && <button disabled={busy} onClick={() => change('register')} className="min-h-11 px-2 text-indigo-700">Create owner account</button>}
-      {view !== 'recover' && <button disabled={busy} onClick={() => change('recover')} className="min-h-11 px-2 text-indigo-700">Forgot password?</button>}
+      {import.meta.env.MODE !== 'hosted' && view !== 'recover' && <button disabled={busy} onClick={() => change('recover')} className="min-h-11 px-2 text-indigo-700">Forgot password?</button>}
     </nav>}
   </section>;
 }

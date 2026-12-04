@@ -27,6 +27,7 @@ export function App() {
     <div className="mx-auto max-w-xl">
       <p className="text-xs font-bold tracking-[0.24em] text-indigo-700">STICH BILL</p>
       <OwnerAccess />
+      {import.meta.env.MODE !== 'hosted' && <>
       <h1 className="mt-5 text-3xl font-semibold tracking-tight">Development foundation</h1>
       <p className="mt-3 text-base leading-7 text-slate-600">The workspace is ready for the next phase. Check the API and local database connection below.</p>
       <section aria-label="Service status" aria-live="polite" aria-busy={state.busy} className="mt-8 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -38,6 +39,7 @@ export function App() {
         <button disabled={state.busy} onClick={refresh} className="mt-5 rounded-lg bg-indigo-700 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-800 disabled:opacity-50">{state.busy ? 'Checking…' : 'Check again'}</button>
       </section>
       <p className="mt-6 text-sm leading-6 text-slate-500">Local development · Task 002</p>
+      </>}
     </div>
   </main>;
 }
