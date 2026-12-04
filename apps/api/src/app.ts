@@ -37,6 +37,6 @@ export async function createApp(config: AppConfig, options: { probe?: () => Prom
   addCatalogueContract(document);
   addStockContract(document);
   addPosContract(document);
-  SwaggerModule.setup('api/docs', app, document);
+  if (config.APP_ENV !== 'production') SwaggerModule.setup('api/docs', app, document);
   return { app, document };
 }
