@@ -1,15 +1,15 @@
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
 
-// Print a psql script without credentials. Run it as the project's PostgreSQL administrator.
 const directory = new URL('../database/migrations/', import.meta.url);
-const migrations = (await readdir(directory)).filter(name => name.endsWith('.sql')).sort();
-if (migrations.length === 0 || migrations.some(name => !/^\d{14}_[a-z0-9_]+\.sql$/.test(name))) {
-  throw new Error('Expected the reviewed Stichbill migration files.');
-}
+export async function readSetupSql() {
+  const migrations = (await readdir(directory)).filter(name => name.endsWith('.sql')).sort();
+  if (migrations.length === 0 || migrations.some(name => !/^\d{14}_[a-z0-9_]+\.sql$/.test(name))) {
+    throw new Error('Expected the reviewed Stichbill migration files.');
+  }
 
-process.stdout.write(String.raw`\set ON_ERROR_STOP on
-BEGIN;
+  let setup = `BEGIN;
 DO $bootstrap$
 BEGIN
   IF current_database() <> 'stichbill_prod' OR session_user <> 'postgres'
@@ -33,16 +33,21 @@ GRANT USAGE ON SCHEMA public TO stichbill_prod_runtime;
 CREATE TABLE public.migration_history (
   version text PRIMARY KEY, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now()
 );
-`);
+`;
 
-for (const name of migrations) {
-  const source = await readFile(new URL(name, directory), 'utf8');
-  const checksum = createHash('sha256').update(source).digest('hex');
-  process.stdout.write(`${source}\nINSERT INTO public.migration_history(version, checksum) VALUES ('${name}', '${checksum}');\n`);
-}
+  for (const name of migrations) {
+    const source = await readFile(new URL(name, directory), 'utf8');
+    const checksum = createHash('sha256').update(source).digest('hex');
+    setup += `${source}\nINSERT INTO public.migration_history(version, checksum) VALUES ('${name}', '${checksum}');\n`;
+  }
 
-process.stdout.write(`RESET ROLE;
+  return setup + `RESET ROLE;
 REVOKE stichbill_prod_migrator FROM stichbill_prod_owner GRANTED BY postgres;
 REVOKE stichbill_prod_owner FROM postgres GRANTED BY postgres;
 COMMIT;
-`);
+`;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  process.stdout.write('\\set ON_ERROR_STOP on\n' + await readSetupSql());
+}

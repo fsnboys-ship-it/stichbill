@@ -16,14 +16,14 @@ The API verifies the database role, grants, policies and functions before accept
 
 ## Initialize the Stichbill database from a trusted terminal
 
-This project already has the `stichbill_prod` database and the database-specific roles. Run the following from the repository root with Node.js and `psql` installed. Use the existing Supabase PostgreSQL database password when `psql` prompts.
+This project already has the `stichbill_prod` database and the database-specific roles. From the repository root in Windows PowerShell, run the following with Node.js installed.
 
-```sh
-curl -fsSLo supabase-ca.crt https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt
-node scripts/prepare-supabase.mjs | psql "host=aws-1-ap-south-1.pooler.supabase.com port=5432 dbname=stichbill_prod user=postgres.wwtpmnwkytavrvkjgbdd sslmode=verify-full sslrootcert=supabase-ca.crt" -W -f -
+```powershell
+npm.cmd ci
+node scripts/setup-supabase.mjs
 ```
 
-In Windows PowerShell, use `curl.exe`. The setup succeeds when `psql` prints `COMMIT`. It verifies the target, installs the reviewed migrations in one transaction and removes the temporary role memberships.
+On macOS or Linux, use `npm ci`. Enter the existing Supabase database password at the prompt. The script connects over TLS, verifies the target, applies the reviewed migrations in one transaction and removes the temporary role memberships. It prints `COMMIT. Stichbill database setup is complete.` on success.
 
 ## Current hosted features
 
