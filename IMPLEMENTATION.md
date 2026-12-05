@@ -1,4 +1,6 @@
 # Retail readiness review
+
+This document records the baseline review at edd8816. See [COMPLETION-REPORT.md](COMPLETION-REPORT.md) for the subsequent changes, current security controls, acceptance results and remaining checks.
 Base: cloudflare-billing at 783f3b6. Clean checkout, migrations 0001–0011. Use a review branch and disposable local databases. Production deployment requires explicit approval.
 ## Acceptance checklist
 - Purchase finalisation, concurrent edits, replay and invoice reference uniqueness.
