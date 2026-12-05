@@ -21,7 +21,7 @@ export function Reports({ s }: { s: State }) {
   else if (range === "6months") {
     start.setUTCDate(1);
     start.setUTCMonth(start.getUTCMonth() - 5);
-  } else {
+  } else if (range === "year") {
     start.setUTCMonth(0);
     start.setUTCDate(1);
   }
@@ -29,19 +29,31 @@ export function Reports({ s }: { s: State }) {
       range === "custom" ? customFrom : start.toISOString().slice(0, 10),
     to = range === "custom" ? customTo : today;
   useEffect(() => {
-    api("branches-report?from=" + from + "&to=" + to)
-      .then(list)
-      .catch((e) => error(e.message));
-    api("reports?branch=" + s.branch + "&from=" + from + "&to=" + to)
-      .then(set)
-      .catch((e) => error(e.message));
-    api("outgoings?branch=" + s.branch + "&kind=expense")
-      .then(setExpenses)
-      .catch((e) => error(e.message));
-    if (s.user.role === "owner")
-      api("outgoings?branch=" + s.branch + "&kind=payroll")
-        .then(setPayroll)
-        .catch((e) => error(e.message));
+    let current = true;
+    error("");
+    const load = async () => {
+      const [branchRows, productRows, expenseRows, salaryRows] =
+        await Promise.all([
+          api("branches-report?from=" + from + "&to=" + to),
+          api("reports?branch=" + s.branch + "&from=" + from + "&to=" + to),
+          api("outgoings?branch=" + s.branch + "&kind=expense"),
+          s.user.role === "owner"
+            ? api("outgoings?branch=" + s.branch + "&kind=payroll")
+            : Promise.resolve([]),
+        ]);
+      if (current) {
+        list(branchRows);
+        set(productRows);
+        setExpenses(expenseRows);
+        setPayroll(salaryRows);
+      }
+    };
+    void load().catch((e) => {
+      if (current) error(e.message);
+    });
+    return () => {
+      current = false;
+    };
   }, [s.branch, s.user.role, from, to]);
   const sales = s.docs.filter(
       (x) =>
@@ -80,6 +92,23 @@ export function Reports({ s }: { s: State }) {
       ),
     ],
     ["Sales in selected period", sum(sales, "total")],
+    [
+      "Gross sales before returns (excl. tax)",
+      sum(
+        sales.filter((d) => d.kind === "sale"),
+        "base",
+      ),
+    ],
+    ["Net sales before tax", sold],
+    [
+      "Invoice refunds including tax",
+      -sum(
+        sales.filter((d) => d.kind !== "sale"),
+        "total",
+      ),
+    ],
+    ["Cost of goods sold", cost],
+    ["Net discounts", sum(products, "discount")],
     ["Collections", sum(collections, "amount")],
     [
       "Customer credit",
@@ -189,6 +218,7 @@ export function Reports({ s }: { s: State }) {
       <label>
         Report period{" "}
         <select value={range} onChange={(e) => chooseRange(e.target.value)}>
+          <option value="today">Today</option>
           <option value="week">Last 7 days</option>
           <option value="month">This month</option>
           <option value="6months">Last 6 months</option>

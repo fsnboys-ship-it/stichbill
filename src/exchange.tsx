@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, money, type State, type Row, useTask } from "./lib";
+import { api, money, scope, store, type State, type Row, useTask } from "./lib";
 import { Panel, Table } from "./ui";
 import { quote } from "../worker/pricing";
 import { proportional, scaledQuantity } from "../shared/quantity";
@@ -15,6 +15,7 @@ export function ExchangeDesk({
     [out, setOut] = useState<Record<string, number>>({}),
     [variant, choose] = useState(""),
     [method, pay] = useState("cash"),
+    [reason, setReason] = useState(""),
     [message, setMessage] = useState(""),
     task = useTask();
   const returned = (invoice?.data.items ?? []).filter(
@@ -138,6 +139,14 @@ export function ExchangeDesk({
             {total < 0 ? "Refund" : "Collect"} {money(Math.abs(total))}
           </p>
           <label>
+            Reason for exchange
+            <input
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              maxLength={400}
+            />
+          </label>
+          <label>
             Settlement method
             <select value={method} onChange={(e) => pay(e.target.value)}>
               {[
@@ -153,7 +162,11 @@ export function ExchangeDesk({
           </label>
           <button
             disabled={
-              !!problem || !returned.length || !replacements.length || task.busy
+              !!problem ||
+              !reason.trim() ||
+              !returned.length ||
+              !replacements.length ||
+              task.busy
             }
             onClick={() =>
               task.run(async () => {
@@ -171,6 +184,7 @@ export function ExchangeDesk({
                   back: {
                     ...common,
                     original: invoice.id,
+                    note: reason.trim(),
                     kind: "return",
                     expectedTotal: refund,
                     lines: returned.map((i: Row) => ({
@@ -190,8 +204,8 @@ export function ExchangeDesk({
                     ...tender(charge),
                   },
                 };
-                const slot = "exchange/" + s.user.id + "/" + s.branch;
-                const old = JSON.parse(sessionStorage.getItem(slot) ?? "null");
+                const slot = scope(s) + "/exchange";
+                const old = await store(slot);
                 const keys =
                   old?.draft === JSON.stringify(payload)
                     ? old
@@ -200,13 +214,14 @@ export function ExchangeDesk({
                         back: crypto.randomUUID(),
                         out: crypto.randomUUID(),
                       };
-                sessionStorage.setItem(slot, JSON.stringify(keys));
+                await store(slot, keys);
                 await api("exchange", {
                   back: { ...payload.back, key: keys.back },
                   out: { ...payload.out, key: keys.out },
                 });
-                sessionStorage.removeItem(slot);
+                await store(slot, null);
                 setMessage("Exchange saved");
+                setReason("");
                 setInvoice(undefined);
                 await reload();
               })

@@ -42,7 +42,7 @@ export async function listOutgoings(
   await branch(e, u, branchId);
   return rows(
     e,
-    "select o.revision,exists(select 1 from expense_receipts r where r.t=o.t and r.record=o.id) has_receipt,o.id,o.kind,o.category,o.staff,o.period,o.note,o.amount,o.method,o.paid_on,o.voided,u.name staff_name from outgoings o left join users u on u.t=o.t and u.id=o.staff where o.t=? and o.branch=? and o.kind=? order by o.paid_on desc,o.created desc",
+    "select o.revision,exists(select 1 from expense_receipts r where r.t=o.t and r.record=o.id) has_receipt,o.id,o.kind,o.category,o.staff,o.period,o.note,o.amount,o.method,o.paid_on,o.voided,o.void_reason,(select name from users a where a.t=o.t and a.id=o.actor) created_by,u.name staff_name from outgoings o left join users u on u.t=o.t and u.id=o.staff where o.t=? and o.branch=? and o.kind=? order by o.paid_on desc,o.created desc",
     u.t,
     branchId,
     kind,
@@ -115,7 +115,15 @@ export async function saveOutgoing(e: Env, u: User, body: unknown) {
   return { id: recordId };
 }
 
-export async function voidOutgoing(e: Env, u: User, recordId: string) {
+export async function voidOutgoing(
+  e: Env,
+  u: User,
+  recordId: string,
+  body: unknown,
+) {
+  const { reason } = z
+    .object({ reason: z.string().trim().min(1).max(400) })
+    .parse(body);
   const row = await e.DB.prepare(
     "select branch,kind,voided from outgoings where t=? and id=?",
   )
@@ -128,7 +136,8 @@ export async function voidOutgoing(e: Env, u: User, recordId: string) {
   await e.DB.batch([
     sql(
       e,
-      "update outgoings set voided=1,revision=revision+1 where t=? and id=? and voided=0",
+      "update outgoings set void_reason=?,voided=1,revision=revision+1 where t=? and id=? and voided=0",
+      reason,
       u.t,
       recordId,
     ),
@@ -274,7 +283,7 @@ export async function spendingPage(e: Env, u: User, url: URL) {
   ];
   const list = await rows(
     e,
-    "select o.id,o.revision,o.kind,o.category,o.staff,o.period,o.note,o.amount,o.method,o.paid_on,o.voided,u.name staff_name,exists(select 1 from expense_receipts r where r.t=o.t and r.record=o.id) has_receipt from outgoings o left join users u on u.t=o.t and u.id=o.staff where " +
+    "select o.id,o.revision,o.kind,o.category,o.staff,o.period,o.note,o.amount,o.method,o.paid_on,o.voided,o.void_reason,(select name from users a where a.t=o.t and a.id=o.actor) created_by,u.name staff_name,exists(select 1 from expense_receipts r where r.t=o.t and r.record=o.id) has_receipt from outgoings o left join users u on u.t=o.t and u.id=o.staff where " +
       where +
       " order by o.paid_on desc,o.created desc,o.id limit 51 offset ?",
     ...args,

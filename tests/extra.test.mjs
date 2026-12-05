@@ -256,7 +256,13 @@ test("local image isolation, subscription limits, opt-out, signed webhooks and p
       403,
     );
     assert.equal(
-      (await api("outgoings/" + expense.id + "/void", {}, owner)).status,
+      (
+        await api(
+          "outgoings/" + expense.id + "/void",
+          { reason: "Duplicate entry" },
+          owner,
+        )
+      ).status,
       200,
     );
     assert.equal(
@@ -318,6 +324,64 @@ test("local image isolation, subscription limits, opt-out, signed webhooks and p
         )
       ).json()
     ).id;
+    const campaignContact = async (name, consent) =>
+      (
+        await (
+          await api(
+            "master/contact",
+            {
+              name,
+              kind: "customer",
+              groupname: "Festival",
+              phone: "10000000001",
+              consent,
+            },
+            owner,
+          )
+        ).json()
+      ).id;
+    const yes = await campaignContact("Opted in", true),
+      no = await campaignContact("Declined", false);
+    const campaign = await (
+      await api(
+        "campaign",
+        {
+          name: "Winter",
+          occasion: "festival",
+          segment: "group",
+          audience_group: "Festival",
+          template: "winter",
+        },
+        owner,
+      )
+    ).json();
+    assert.equal(
+      (
+        await db
+          .prepare("select party from messages where campaign=?")
+          .bind(campaign.id)
+          .first()
+      ).party,
+      yes,
+    );
+    assert.equal(
+      await db
+        .prepare("select 1 from messages where campaign=? and party=?")
+        .bind(campaign.id, no)
+        .first(),
+      null,
+    );
+    await api(
+      "master/contact",
+      {
+        id: yes,
+        kind: "customer",
+        name: "Opted in",
+        phone: "10000000001",
+        consent: false,
+      },
+      owner,
+    );
     await db
       .prepare(
         "insert into messages(id,t,party,template,purpose,state) values('m',?,?,'fixture','promotion','queued')",

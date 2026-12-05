@@ -20,6 +20,7 @@ export function Spending({
       categories: [],
       monthly: 0,
     }),
+    [history, showHistory] = useState<Row[] | null>(null),
     [edit, editing] = useState<Row | null>(null),
     [filter, filterBy] = useState(""),
     [from, start] = useState(""),
@@ -56,6 +57,8 @@ export function Spending({
     shown = items;
   const baseCategories = [
     "Rent",
+    "Salaries",
+    "Miscellaneous",
     "Electricity",
     "Water",
     "Internet and telephone",
@@ -317,8 +320,17 @@ export function Spending({
         <Table
           headers={
             isPayroll
-              ? ["Date", "Month", "Staff", "Amount", "Paid by", "Note", ""]
-              : ["Date", "Type", "Amount", "Paid by", "Note", ""]
+              ? [
+                  "Date",
+                  "Month",
+                  "Staff",
+                  "Amount",
+                  "Paid by",
+                  "Note",
+                  "Recorded by",
+                  "",
+                ]
+              : ["Date", "Type", "Amount", "Paid by", "Note", "Recorded by", ""]
           }
           rows={shown.map((x) => [
             x.paid_on,
@@ -327,6 +339,20 @@ export function Spending({
             money(x.amount),
             x.method,
             x.note,
+            <div>
+              {x.created_by || "—"}{" "}
+              {!isPayroll && x.revision > 1 && (
+                <button
+                  onClick={() =>
+                    task.run(async () =>
+                      showHistory(await api("outgoings/" + x.id + "/history")),
+                    )
+                  }
+                >
+                  Correction history
+                </button>
+              )}
+            </div>,
             !isPayroll && !x.voided ? (
               <div>
                 <button onClick={() => editing(x)}>Edit expense</button>{" "}
@@ -358,9 +384,12 @@ export function Spending({
                 )}{" "}
                 <button
                   onClick={() => {
-                    if (confirm("Void this expense?"))
+                    const reason = prompt(
+                      "Reason for voiding this expense",
+                    )?.trim();
+                    if (reason)
                       void task.run(async () => {
-                        await api("outgoings/" + x.id + "/void", {});
+                        await api("outgoings/" + x.id + "/void", { reason });
                         update((n) => n + 1);
                       });
                   }}
@@ -369,14 +398,17 @@ export function Spending({
                 </button>
               </div>
             ) : x.voided ? (
-              "Voided"
+              "Voided · " + (x.void_reason || "Legacy entry")
             ) : (
               <button
                 key={x.id}
                 onClick={() => {
-                  if (confirm("Void this payment record?"))
+                  const reason = prompt(
+                    "Reason for voiding this payment",
+                  )?.trim();
+                  if (reason)
                     void task.run(async () => {
-                      await api("outgoings/" + x.id + "/void", {});
+                      await api("outgoings/" + x.id + "/void", { reason });
                       update((n) => n + 1);
                     });
                 }}
@@ -386,6 +418,38 @@ export function Spending({
             ),
           ])}
         />
+        {history && (
+          <section>
+            <h3>Correction history</h3>
+            <Table
+              headers={[
+                "Date",
+                "Staff",
+                "Previous amount",
+                "Corrected amount",
+                "Previous category",
+                "Corrected category",
+                "Previous description",
+                "Corrected description",
+              ]}
+              rows={history.map((h) => {
+                const before = JSON.parse(h.before_json),
+                  after = JSON.parse(h.after_json);
+                return [
+                  businessDay(h.at),
+                  h.name,
+                  money(h.before_amount),
+                  money(h.after_amount),
+                  before.category,
+                  after.category,
+                  before.note,
+                  after.note,
+                ];
+              })}
+            />
+            <button onClick={() => showHistory(null)}>Close history</button>
+          </section>
+        )}
       </Panel>
     </>
   );

@@ -398,3 +398,9 @@ nav,
  aside,main>header,.section-tabs,button,main>p[role=alert]{display:none!important}
  .layout{display:block!important} main{width:auto;padding:0} .scroll{overflow:visible} .panel{break-inside:avoid}
 }
+.barcode-label { display: grid; justify-items: start; overflow: auto; background: white; color: black; }
+@media print {
+  body:has(.barcode-label) * { visibility: hidden; }
+  body:has(.barcode-label) .barcode-label, body:has(.barcode-label) .barcode-label * { visibility: visible; }
+  .barcode-label { position: absolute; left: 0; top: 0; overflow: visible; }
+}

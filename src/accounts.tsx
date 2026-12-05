@@ -160,14 +160,18 @@ export function Register({ s }: { s: State }) {
           Download CSV
         </button>
       </Panel>
-      <Panel title="Daily cash close">
+      <Panel
+        title={s.user.role === "cashier" ? "My cash close" : "Daily cash close"}
+      >
         {data && (
           <>
             <Table
               headers={["Cash movement", "Amount"]}
               rows={[
                 ...data.payments.map((p: Row) => [p.kind, money(p.amount)]),
-                ["Cash expenses and salaries", money(data.expenses)],
+                ...(s.user.role === "cashier"
+                  ? []
+                  : [["Cash expenses and salaries", money(data.expenses)]]),
                 ["Net cash movement", money(data.movement)],
               ]}
             />

@@ -20,6 +20,8 @@ const draft = z.object({
   interstate: z.boolean().default(false),
   reference: z.string().trim().max(100).default(""),
   supplier: z.uuid(),
+  additional_cost: z.number().int().min(0).max(1e9).default(0),
+  invoice_date: z.union([z.iso.date(), z.literal("")]).default(""),
   note: z.string().trim().max(400).default(""),
   lines: z
     .array(
@@ -89,7 +91,9 @@ export async function savePurchaseDraft(e: Env, u: User, body: unknown) {
     d.id
       ? sql(
           e,
-          "update purchase_drafts set supplier=?,lines=?,note=?,reference=?,interstate=?,revision=revision+1,updated=CURRENT_TIMESTAMP where t=? and id=? and status='draft' and revision=?",
+          "update purchase_drafts set additional_cost=?,invoice_date=?,supplier=?,lines=?,note=?,reference=?,interstate=?,revision=revision+1,updated=CURRENT_TIMESTAMP where t=? and id=? and status='draft' and revision=?",
+          d.additional_cost,
+          d.invoice_date,
           d.supplier,
           JSON.stringify(d.lines),
           d.note,
@@ -101,10 +105,12 @@ export async function savePurchaseDraft(e: Env, u: User, body: unknown) {
         )
       : sql(
           e,
-          "insert into purchase_drafts(t,id,branch,supplier,lines,note,idem,reference,interstate) values(?,?,?,?,?,?,?,?,?)",
+          "insert into purchase_drafts(t,id,branch,additional_cost,invoice_date,supplier,lines,note,idem,reference,interstate) values(?,?,?,?,?,?,?,?,?,?,?)",
           u.t,
           recordId,
           d.branch,
+          d.additional_cost,
+          d.invoice_date,
           d.supplier,
           JSON.stringify(d.lines),
           d.note,
@@ -144,6 +150,7 @@ export async function validatePurchaseDraft(e: Env, u: User, recordId: string) {
         kind: "receive",
         interstate: !!d.interstate,
         key: d.idem,
+        ...(d.additional_cost ? { additionalCost: d.additional_cost } : {}),
         branch: d.branch,
         party: d.supplier,
         lines: JSON.parse(d.lines),

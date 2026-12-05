@@ -1,3 +1,4 @@
+import { pendingTransfers, requestTransfer, acceptTransfer } from "./transfers";
 import { page } from "./lists";
 import { adjustWallet, businessTotals, till, reversePayment } from "./accounts";
 import { businessDay, dateBoundary } from "../shared/business-date";
@@ -121,6 +122,10 @@ async function handle(r: Request, e: Env) {
     if (a?.status === "suspended" || a?.expires < now())
       fail("Subscription expired or suspended", 403);
   }
+  if (path === "/api/session" && m === "GET") {
+    await branch(e, u, url.searchParams.get("branch") ?? "");
+    return json({ user: u.id, role: u.role });
+  }
   if (path === "/api/state" && m === "GET")
     return json(
       await state(
@@ -131,6 +136,18 @@ async function handle(r: Request, e: Env) {
       ),
     );
   if (u.role === "staff") fail("Read-only stock access", 403);
+  if (path.startsWith("/api/product-history/") && m === "GET") {
+    permit(u, "owner", "manager");
+    const variant = z.uuid().parse(path.slice("/api/product-history/".length));
+    return json(
+      await rows(
+        e,
+        "select h.at,u.name,h.before_json,h.after_json from change_history h join users u on u.t=h.t and u.id=h.actor where h.t=? and h.entity=? and h.action='variant' order by h.rowid desc",
+        u.t,
+        variant,
+      ),
+    );
+  }
   if (path.startsWith("/api/list/") && m === "GET")
     return json(await page(e, u, url, path.slice(10)));
   if (path === "/api/audit" && m === "GET") {
@@ -231,12 +248,13 @@ async function handle(r: Request, e: Env) {
     await e.DB.batch([
       sql(
         e,
-        "update discount_requests set status=?,approved=? where t=? and branch=? and request=? and status='pending'",
+        "update discount_requests set status=?,approved=? where t=? and branch=? and request=? and status='pending' and actor<>?",
         d.decision === "approve" ? "approved" : "rejected",
         u.id,
         u.t,
         d.branch,
         request,
+        u.id,
       ),
       sql(e, "insert into checks values(changes()=1)"),
       sql(e, "delete from checks"),
@@ -244,6 +262,33 @@ async function handle(r: Request, e: Env) {
     ]);
     return json({ ok: true });
   }
+  if (path === "/api/transfer-destinations" && m === "GET") {
+    permit(u, "owner", "manager");
+    const source = url.searchParams.get("branch") ?? "";
+    await branch(e, u, source);
+    return json(
+      await rows(
+        e,
+        "select b.id,s.name || ' / ' || b.name name from branches b join shops s on s.t=b.t and s.id=b.shop where b.t=? and b.id<>? order by s.name,b.name",
+        u.t,
+        source,
+      ),
+    );
+  }
+  if (path === "/api/transfers" && m === "GET")
+    return json(
+      await pendingTransfers(e, u, url.searchParams.get("branch") ?? ""),
+    );
+  if (path === "/api/transfers" && m === "POST")
+    return json(await requestTransfer(e, u, await r.json()));
+  if (path.startsWith("/api/transfers/") && m === "POST")
+    return json(
+      await acceptTransfer(
+        e,
+        u,
+        z.uuid().parse(path.slice("/api/transfers/".length)),
+      ),
+    );
   if (path === "/api/purchase-drafts" && m === "GET")
     return json(
       await listPurchaseDrafts(e, u, url.searchParams.get("branch") ?? ""),
@@ -261,11 +306,30 @@ async function handle(r: Request, e: Env) {
   if (path === "/api/spending-page" && m === "GET")
     return json(await spendingPage(e, u, url));
   const expensePath = path.match(
-    /^\/api\/outgoings\/([\w-]+)\/(edit|receipt)$/,
+    /^\/api\/outgoings\/([\w-]+)\/(edit|receipt|history)$/,
   );
+  if (expensePath && expensePath[2] === "history" && m === "GET") {
+    permit(u, "owner", "manager");
+    const record = await one(
+      e,
+      "select branch from outgoings where t=? and id=? and kind='expense'",
+      u.t,
+      expensePath[1],
+    );
+    if (!record) fail("Expense unavailable", 404);
+    await branch(e, u, record.branch);
+    return json(
+      await rows(
+        e,
+        "select h.at,u.name,json_extract(h.before_json,'$.amount') before_amount,json_extract(h.after_json,'$.amount') after_amount,h.before_json,h.after_json from expense_changes h join users u on u.t=h.t and u.id=h.actor where h.t=? and h.record=? order by h.rowid",
+        u.t,
+        expensePath[1],
+      ),
+    );
+  }
   if (expensePath && expensePath[2] === "receipt")
     return expenseReceipt(e, u, z.uuid().parse(expensePath[1]), r);
-  if (expensePath && m === "POST")
+  if (expensePath && expensePath[2] === "edit" && m === "POST")
     return json(
       await changeExpense(e, u, z.uuid().parse(expensePath[1]), await r.json()),
     );
@@ -304,7 +368,14 @@ async function handle(r: Request, e: Env) {
     path.endsWith("/void") &&
     m === "POST"
   )
-    return json(await voidOutgoing(e, u, z.uuid().parse(path.split("/")[3])));
+    return json(
+      await voidOutgoing(
+        e,
+        u,
+        z.uuid().parse(path.split("/")[3]),
+        await r.json(),
+      ),
+    );
   if (path === "/api/exchange" && m === "POST")
     return json(await exchange(e, u, await r.json()));
   if (path === "/api/branches-report" && m === "GET") {
@@ -335,7 +406,7 @@ async function handle(r: Request, e: Env) {
     await branch(e, u, b);
     const data = await rows(
       e,
-      "select v.sku,p.name,coalesce(lv.category,p.category) category,sum((case when d.kind='sale' then 1 else -1 end)*1.0*l.qty/coalesce(pd.scale,1)) units,sum((case when d.kind='sale' then 1 else -1 end)*coalesce(lv.extended_cost,l.cost*l.qty)) cost,sum((case when d.kind='sale' then 1 else -1 end)*l.amount) gross from lines l left join line_values lv on lv.t=l.t and lv.doc=l.doc and lv.variant=l.variant join docs d on l.t=d.t and l.doc=d.id join variants v on v.id=l.variant and v.t=l.t join products p on p.id=v.product and p.t=v.t left join product_details pd on pd.t=p.t and pd.product=p.id where d.t=? and d.branch=? and d.kind in ('sale','return','cancel') and d.created>=? and d.created<? group by l.variant,coalesce(lv.category,p.category)",
+      "select v.sku,p.name,coalesce(lv.category,p.category) category,sum((case when d.kind='sale' then 1 else -1 end)*coalesce((select json_extract(i.value,'$.discount') from json_each(d.data,'$.items') i where json_extract(i.value,'$.variant')=l.variant limit 1),0)) discount,sum((case when d.kind='sale' then 1 else -1 end)*1.0*l.qty/coalesce(pd.scale,1)) units,sum((case when d.kind='sale' then 1 else -1 end)*coalesce(lv.extended_cost,l.cost*l.qty)) cost,sum((case when d.kind='sale' then 1 else -1 end)*l.amount) gross from lines l left join line_values lv on lv.t=l.t and lv.doc=l.doc and lv.variant=l.variant join docs d on l.t=d.t and l.doc=d.id join variants v on v.id=l.variant and v.t=l.t join products p on p.id=v.product and p.t=v.t left join product_details pd on pd.t=p.t and pd.product=p.id where d.t=? and d.branch=? and d.kind in ('sale','return','cancel') and d.created>=? and d.created<? group by l.variant,coalesce(lv.category,p.category)",
       u.t,
       b,
       from ? dateBoundary(from) : "",

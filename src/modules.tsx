@@ -1,7 +1,18 @@
+import { CatalogueFile } from "./catalogue-file";
+import { BarcodeLabel } from "./barcode";
 import { usePage } from "./paging";
 import { businessDay } from "../shared/business-date";
 import { useEffect, useState } from "react";
-import { api, money, csv, type Row, type State, useTask } from "./lib";
+import {
+  api,
+  money,
+  csv,
+  store,
+  scope,
+  type Row,
+  type State,
+  useTask,
+} from "./lib";
 import { Table, Panel, Form, field, num, select, type Field } from "./ui";
 import { Receipt } from "./pos";
 type Props = { s: State; reload: () => Promise<void> };
@@ -19,6 +30,9 @@ export function Catalogue({ s, reload }: Props) {
   const [file, pick] = useState<File | null>(null),
     [q, search] = useState(""),
     [edit, editing] = useState<Row | null>(null);
+  const [label, showLabel] = useState<Row | null>(null);
+  const [history, setHistory] = useState<Row[] | null>(null);
+  const historyTask = useTask();
   const results = usePage("catalogue", s.branch, q, "", s);
   return (
     <>
@@ -36,6 +50,7 @@ export function Catalogue({ s, reload }: Props) {
             "SKU",
             "Price",
             "Available",
+            "Label",
             "",
           ]}
           rows={results.items.map((p) => [
@@ -45,10 +60,12 @@ export function Catalogue({ s, reload }: Props) {
             p.sku,
             money(p.price),
             p.stock,
+            <button onClick={() => showLabel(p)}>Barcode label</button>,
             s.user.role !== "cashier" && (
               <button
                 onClick={() => {
                   pick(null);
+                  setHistory(null);
                   editing(p);
                 }}
               >
@@ -58,10 +75,54 @@ export function Catalogue({ s, reload }: Props) {
           ])}
         />
         {results.controls}
+        <CatalogueFile s={s} reload={reload} />
+        {label && (
+          <BarcodeLabel variant={label} close={() => showLabel(null)} />
+        )}
       </Panel>
       {s.user.role !== "cashier" && (
         <Panel title={edit ? "Edit variant" : "Add a style"}>
-          {edit && <button onClick={() => editing(null)}>New style</button>}
+          {edit && (
+            <>
+              <button
+                onClick={() => {
+                  editing(null);
+                  setHistory(null);
+                }}
+              >
+                New style
+              </button>
+              <button
+                onClick={() =>
+                  historyTask.run(async () =>
+                    setHistory(await api("product-history/" + edit.id)),
+                  )
+                }
+              >
+                Variant edit history
+              </button>
+              {history && (
+                <Table
+                  headers={["Date", "Staff", "Changed fields"]}
+                  rows={history.map((h) => [
+                    businessDay(h.at),
+                    h.name,
+                    Object.entries(JSON.parse(h.after_json))
+                      .map(
+                        ([k, v]) =>
+                          k +
+                          ": " +
+                          String(JSON.parse(h.before_json)[k] ?? "—") +
+                          " → " +
+                          v,
+                      )
+                      .join(", "),
+                  ])}
+                />
+              )}
+              {historyTask.error && <p role="alert">{historyTask.error}</p>}
+            </>
+          )}
           <Form
             key={edit?.id ?? "new"}
             fields={[
@@ -69,6 +130,11 @@ export function Catalogue({ s, reload }: Props) {
               field("description", "Description", true),
               ...(edit
                 ? [
+                    {
+                      name: "remove_photo",
+                      title: "Remove product photo",
+                      type: "checkbox",
+                    },
                     {
                       name: "active",
                       title: "Active variant",
@@ -128,7 +194,11 @@ export function Catalogue({ s, reload }: Props) {
                 await api("master/variant", {
                   ...d,
                   id: edit.id,
-                  image: file ? await upload(file) : undefined,
+                  image: file
+                    ? await upload(file)
+                    : d.remove_photo
+                      ? ""
+                      : undefined,
                   rate: paise(d.rate),
                   mrp: paise(d.mrp),
                   cost: paise(d.cost),
@@ -317,6 +387,7 @@ export function Contacts({
                   ...(s.user.role === "cashier"
                     ? []
                     : [
+                        field("notes", "Customer notes", true),
                         num("percent", "Customer discount %"),
                         field(
                           "limit",
@@ -652,7 +723,7 @@ const kindNames: Record<string, string> = {
   "adjust-add": "Increase stock",
   "adjust-remove": "Reduce stock",
   damage: "Damaged goods",
-  transfer: "Transfer stock",
+  transfer: "Request stock transfer",
   order: "Purchase order",
   receive: "Receive purchase",
   "supplier-payment": "Pay supplier",
@@ -668,6 +739,19 @@ export function Operations({ s, reload, kinds }: Props & { kinds: string[] }) {
     [qty, quantity] = useState(1),
     [cost, price] = useState(""),
     [result, save] = useState<Row | null>(null);
+  const [destinations, setDestinations] = useState<Row[]>([]);
+  useEffect(() => {
+    if (k !== "transfer") return;
+    let current = true;
+    void api("transfer-destinations?branch=" + s.branch)
+      .then((rows) => {
+        if (current) setDestinations(rows);
+      })
+      .catch(() => setDestinations([]));
+    return () => {
+      current = false;
+    };
+  }, [k, s.branch]);
   const supplier = [
       "order",
       "receive",
@@ -711,13 +795,7 @@ export function Operations({ s, reload, kinds }: Props & { kinds: string[] }) {
         ]
       : []),
     ...(k === "transfer"
-      ? [
-          select(
-            "destination",
-            "Destination branch",
-            pairs(s.branches.filter((b) => b.id !== s.branch)),
-          ),
-        ]
+      ? [select("destination", "Destination branch", pairs(destinations))]
       : []),
     ...(financial
       ? [
@@ -736,7 +814,7 @@ export function Operations({ s, reload, kinds }: Props & { kinds: string[] }) {
     ...(["return", "cancel"].includes(k)
       ? [num("wallet", "Issue store credit ₹")]
       : []),
-    field("note", "Reference or reason", true),
+    field("note", "Reference or reason", !reverse),
   ];
   return (
     <Panel title="Record transaction">
@@ -836,10 +914,9 @@ export function Operations({ s, reload, kinds }: Props & { kinds: string[] }) {
               qty: l.qty,
             }));
           }
-          const x = await api("doc", {
+          const payload = {
             kind: k,
             walletAmount: paise(d.wallet ?? 0),
-            key: crypto.randomUUID(),
             branch: s.branch,
             party: d.party || null,
             original: d.original || null,
@@ -849,13 +926,31 @@ export function Operations({ s, reload, kinds }: Props & { kinds: string[] }) {
               ? [{ method: d.method, amount: paise(d.amount) }]
               : [],
             note: d.note,
+          };
+          const slot = scope(s) + "/transaction-" + k,
+            fingerprint = JSON.stringify(payload),
+            prior = await store(slot);
+          const key =
+            prior?.fingerprint === fingerprint
+              ? prior.key
+              : crypto.randomUUID();
+          await store(slot, { fingerprint, key });
+          const x = await api(k === "transfer" ? "transfers" : "doc", {
+            ...payload,
+            key,
           });
+          await store(slot, null);
           save(x);
           lines([]);
           await reload();
         }}
       />
-      {result && <Receipt doc={result} />}
+      {result &&
+        (k === "transfer" ? (
+          <p>Transfer requested. Accept it at the destination branch.</p>
+        ) : (
+          <Receipt doc={result} />
+        ))}
     </Panel>
   );
 }
@@ -886,6 +981,19 @@ export function Sales({ s }: Props) {
   );
 }
 export function Inventory({ s, reload }: Props) {
+  const [incoming, setIncoming] = useState<Row[]>([]);
+  const transfers = useTask();
+  useEffect(() => {
+    let current = true;
+    setIncoming([]);
+    void transfers.run(async () => {
+      const items = await api("transfers?branch=" + s.branch);
+      if (current) setIncoming(items);
+    });
+    return () => {
+      current = false;
+    };
+  }, [s]);
   return (
     <>
       <Panel title="Branch inventory">
@@ -909,13 +1017,7 @@ export function Inventory({ s, reload }: Props) {
           Export CSV for Excel
         </button>
         <Table
-          headers={[
-            "SKU",
-            "Style",
-            "Available",
-            "Value at catalogue cost",
-            "Level",
-          ]}
+          headers={["SKU", "Style", "Available", "Inventory value", "Level"]}
           rows={s.products.map((v) => [
             v.sku,
             v.name,
@@ -930,6 +1032,37 @@ export function Inventory({ s, reload }: Props) {
         reload={reload}
         kinds={["opening", "adjust-add", "adjust-remove", "damage", "transfer"]}
       />
+      <Panel title="Incoming transfers">
+        {incoming.length === 0 && <p>No transfers awaiting acceptance.</p>}
+        {incoming.map((r) => (
+          <div key={r.id}>
+            <strong>{r.source}</strong>
+            <p>
+              {r.lines
+                .map(
+                  (l: Row) =>
+                    (s.products.find((p) => p.id === l.variant)?.sku ??
+                      l.variant) +
+                    " × " +
+                    l.qty,
+                )
+                .join(", ")}
+            </p>
+            <button
+              disabled={transfers.busy}
+              onClick={() =>
+                transfers.run(async () => {
+                  await api("transfers/" + r.id, {});
+                  await reload();
+                })
+              }
+            >
+              Accept stock
+            </button>
+          </div>
+        ))}
+        {transfers.error && <p role="alert">{transfers.error}</p>}
+      </Panel>
       <Panel title="Movement history">
         <Table
           headers={["Document", "Movement", "SKU", "Quantity"]}

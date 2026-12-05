@@ -9,6 +9,7 @@ import {
   type State,
   type Row,
 } from "./lib";
+import { proportional, scaledQuantity } from "../shared/quantity";
 import { quote } from "../worker/pricing";
 import { Form, Panel, field } from "./ui";
 type Cart = {
@@ -34,6 +35,36 @@ export function Receipt({ doc }: { doc: Row }) {
             {x === "PDF" ? "Download PDF" : "Print " + x}
           </a>
         ))}
+        {typeof navigator.canShare === "function" && (
+          <button
+            onClick={() =>
+              t.run(async () => {
+                const response = await fetch(
+                  "/api/invoice/" + doc.id + "?format=pdf",
+                );
+                if (!response.ok) throw Error("Could not load the invoice PDF");
+                const file = new File(
+                  [await response.blob()],
+                  doc.number + ".pdf",
+                  { type: "application/pdf" },
+                );
+                if (!navigator.canShare({ files: [file] }))
+                  throw Error("Use Download PDF to attach the invoice.");
+                try {
+                  await navigator.share({
+                    files: [file],
+                    title: "Invoice " + doc.number,
+                  });
+                } catch (e) {
+                  if (!(e instanceof DOMException && e.name === "AbortError"))
+                    throw e;
+                }
+              })
+            }
+          >
+            Share PDF
+          </button>
+        )}
         {share ? (
           <a target="_blank" rel="noreferrer" href={share}>
             Open WhatsApp
@@ -194,17 +225,26 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     ...(l.priceOverride !== undefined ? { price: l.priceOverride } : {}),
   }));
   const customer = s.contacts.find((c) => c.id === party);
-  const customerDiscount = Math.round(
-    (detailed.reduce(
-      (n, l) => n + Math.round(l.price * l.qty) - l.discount,
-      0,
-    ) *
-      (customer?.discount_bps ?? 0)) /
-      10000,
-  );
+  let customerDiscount = 0;
   let prices: ReturnType<typeof quote> = [],
     error = "";
   try {
+    const subtotal = detailed.reduce(
+      (n, l) =>
+        n +
+        proportional(
+          l.price,
+          scaledQuantity(l.qty, l.scale ?? 1),
+          l.scale ?? 1,
+        ) -
+        l.discount,
+      0,
+    );
+    customerDiscount = proportional(
+      Math.max(0, subtotal),
+      customer?.discount_bps ?? 0,
+      10000,
+    );
     prices = quote(
       detailed.map((l) => ({
         ...l,

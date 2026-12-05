@@ -1,17 +1,23 @@
-const cacheName = "stich-shell-v2";
+const cacheName = "stich-shell-__BUILD__";
 self.addEventListener("install", (event) =>
   event.waitUntil(
     (async () => {
       const cache = await caches.open(cacheName),
         response = await fetch("/"),
         html = await response.clone().text();
+      if (!response.ok) throw Error("App shell unavailable");
       await cache.put("/", response);
       const assets = Array.from(
         html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g),
         (x) => x[1],
       );
       await cache.addAll(assets);
-      await cache.add("/stitchbill-logo.png");
+      await cache.addAll([
+        "/stitchbill-logo.png",
+        "/app.webmanifest",
+        "/icon-192.png",
+        "/icon-512.png",
+      ]);
       await self.skipWaiting();
     })(),
   ),
@@ -39,7 +45,12 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(fetch(event.request).catch(() => caches.match("/")));
   else if (
     url.pathname.startsWith("/assets/") ||
-    url.pathname === "/stitchbill-logo.png"
+    [
+      "/stitchbill-logo.png",
+      "/app.webmanifest",
+      "/icon-192.png",
+      "/icon-512.png",
+    ].includes(url.pathname)
   )
     event.respondWith(
       caches.open(cacheName).then(async (c) => {

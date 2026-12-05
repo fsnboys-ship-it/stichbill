@@ -11,6 +11,7 @@
     "deploy:cloud": "node scripts/deploy-cloud.mjs"
   },
   "dependencies": {
+    "jsbarcode": "^3.12.1",
     "pdf-lib": "^1.17.1",
     "react": "^19",
     "react-dom": "^19",

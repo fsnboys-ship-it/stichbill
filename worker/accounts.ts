@@ -52,21 +52,27 @@ export async function till(
   await branch(e, u, b);
   permit(u, "cashier", "owner", "manager");
   z.iso.date().parse(day);
+  const cashier = u.role === "cashier";
+  const table = cashier ? "cashier_closes" : "till_closes";
   const payments = await rows(
     e,
-    `select d.kind,sum(p.amount) amount from docs d join payments p on p.doc=d.id and p.t=d.t where d.t=? and branch=? and created>=? and created<? and p.method='cash' group by d.kind`,
+    `select d.kind,sum(p.amount) amount from docs d join payments p on p.doc=d.id and p.t=d.t where d.t=? and branch=? and created>=? and created<? and p.method='cash' and (?=0 or d.actor=?) group by d.kind`,
     u.t,
     b,
     dateBoundary(day),
     dateBoundary(day, true),
+    +cashier,
+    u.id,
   );
-  const expenses = await one(
-    e,
-    "select coalesce(sum(amount),0) amount from outgoings where t=? and branch=? and paid_on=? and method='cash' and not voided",
-    u.t,
-    b,
-    day,
-  );
+  const expenses = cashier
+    ? { amount: 0 }
+    : await one(
+        e,
+        "select coalesce(sum(amount),0) amount from outgoings where t=? and branch=? and paid_on=? and method='cash' and not voided",
+        u.t,
+        b,
+        day,
+      );
   const movement =
     payments.reduce(
       (n, p) =>
@@ -84,10 +90,12 @@ export async function till(
     ) - expenses!.amount;
   const closed = await one(
     e,
-    "select c.*,u.name from till_closes c join users u on c.t=u.t and c.actor=u.id where c.t=? and c.branch=? and c.day=?",
+    `select c.*,u.name from ${table} c join users u on c.t=u.t and c.actor=u.id where c.t=? and c.branch=? and c.day=? and (?=0 or c.actor=?)`,
     u.t,
     b,
     day,
+    +cashier,
+    u.id,
   );
   if (body === undefined)
     return { payments, expenses: expenses!.amount, movement, closed };
@@ -108,7 +116,7 @@ export async function till(
   await e.DB.batch([
     sql(
       e,
-      "insert into till_closes values(?,?,?,?,?,?,?,?)",
+      `insert into ${table} values(?,?,?,?,?,?,?,?)`,
       u.t,
       b,
       day,

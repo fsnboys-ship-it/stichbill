@@ -97,8 +97,13 @@ test("fractional receipts, average cost, historical COGS, approval, credit and c
     branch,
     supplier,
     reference: "M-1",
+    invoice_date: "2026-11-30",
     lines: [{ variant, qty: 2.5, cost: 2000 }],
   });
+  assert.equal(
+    (await api("purchase-drafts?branch=" + branch))[0].invoice_date,
+    "2026-11-30",
+  );
   const route = "purchase-drafts/" + draft.id + "/validate";
   const receipts = await Promise.all([api(route, {}), api(route, {})]);
   assert.equal(receipts[0].id, receipts[1].id);
@@ -120,7 +125,19 @@ test("fractional receipts, average cost, historical COGS, approval, credit and c
   let state = await api("state");
   assert.equal(state.products[0].stock, 5);
   assert.equal(state.products[0].stock_value, 15000);
-  await api("doc", doc("transfer", { destination: second, lines: line(0.5) }));
+  const request = await api(
+    "transfers",
+    doc("transfer", { destination: second, lines: line(0.5) }),
+  );
+  assert.equal((await api("state")).products[0].stock, 5);
+  assert.equal((await api("transfers?branch=" + second))[0].id, request.id);
+  await cashier("transfers/" + request.id, {}, 403);
+  const accepted = await Promise.all([
+    api("transfers/" + request.id, {}),
+    api("transfers/" + request.id, {}),
+  ]);
+  assert.equal(accepted[0].id, accepted[1].id);
+  assert.equal((await api("transfers?branch=" + second)).length, 0);
   assert.equal(
     (await api("state?branch=" + second)).products[0].stock_value,
     1500,
@@ -204,7 +221,7 @@ test("fractional receipts, average cost, historical COGS, approval, credit and c
     amount: 1200,
     revision: 1,
   });
-  await api("outgoings/" + a.id + "/void", {});
+  await api("outgoings/" + a.id + "/void", { reason: "Duplicate entry" });
   const salary = {
     ...expense,
     kind: "payroll",
@@ -222,6 +239,11 @@ test("fractional receipts, average cost, historical COGS, approval, credit and c
   assert.equal(result.revenue, 17000);
   assert.equal(result.revenue - result.cost - result.expenses, 10750);
   const url = "till?branch=" + branch + "&day=" + businessDay();
+  const drawer = await cashier(url);
+  assert.equal(drawer.movement, 4000);
+  assert.equal(drawer.expenses, 0);
+  await cashier(url, { opening: 0, expected: 4000, counted: 4000 });
+  assert.equal((await api(url)).closed, null);
   let till = await api(url);
   assert.equal(till.movement, 3000);
   await api(url, { opening: 10000, expected: 13000, counted: 12900 });
@@ -275,4 +297,159 @@ test("upgrade preserves legacy invoice, opening stock and sale cost", async () =
   } finally {
     db.close();
   }
+});
+
+test("supplier charges reconcile to inventory and reversals, and imported archived variants retain their status", async () => {
+  const api = client();
+  await api("register", account());
+  const { branch } = await api("state");
+  const variant = (sku, active = true) => ({
+    sku,
+    active,
+    size: "M",
+    colour: "Blue",
+    price: 900,
+    cost: 150,
+    mrp: 900,
+    rate: 0,
+    inclusive: true,
+  });
+  await api("master/product", {
+    name: "Shirts",
+    category: "Clothes",
+    department: "Men",
+    variants: [variant("B"), variant("G"), variant("OLD", false)],
+  });
+  const items = (await api("state")).products;
+  assert.equal(items.find((p) => p.sku === "OLD").active, 0);
+  const supplier = (
+    await api("master/contact", { name: "Vendor", kind: "supplier" })
+  ).id;
+  const buyer = (
+    await api("master/contact", {
+      name: "Buyer",
+      kind: "customer",
+      notes: "Prefers blue",
+    })
+  ).id;
+  assert.equal(
+    (await api("state")).contacts.find((c) => c.id === buyer).notes,
+    "Prefers blue",
+  );
+  const lines = ["B", "G"].map((sku, i) => ({
+    variant: items.find((p) => p.sku === sku).id,
+    qty: 1,
+    cost: 100 * (i + 1),
+  }));
+  const draft = await api("purchase-drafts", {
+    branch,
+    supplier,
+    lines,
+    reference: "TEST-FREIGHT",
+    additional_cost: 50,
+  });
+  const receipt = await api("purchase-drafts/" + draft.id + "/validate", {});
+  const state = await api("state");
+  assert.deepEqual(
+    ["B", "G"].map(
+      (sku) => state.products.find((p) => p.sku === sku).stock_value,
+    ),
+    [117, 233],
+  );
+  assert.equal(state.contacts.find((c) => c.id === supplier).balance, 350);
+  await api("doc", {
+    key: key(),
+    branch,
+    kind: "purchase-return",
+    original: receipt.id,
+    lines,
+    note: "Invoice correction",
+  });
+  const corrected = await api("state");
+  assert.equal(corrected.contacts.find((c) => c.id === supplier).balance, 0);
+  assert.ok(
+    corrected.products.every((p) => p.stock === 0 && p.stock_value === 0),
+  );
+});
+
+test("different branch managers request and accept and an unassigned cashier cannot cancel invoices", async () => {
+  const owner = client(),
+    sender = client(),
+    receiver = client(),
+    cashier = client();
+  await owner("register", account());
+  const s = await owner("state"),
+    source = s.branch,
+    dest = (
+      await owner("master/branch", { shop: s.shop.id, name: "Destination" })
+    ).id;
+  for (const [login, role, b] of [
+    [sender, "manager", source],
+    [receiver, "manager", dest],
+    [cashier, "cashier", dest],
+  ]) {
+    const employee = account();
+    await owner("master/staff", { ...employee, role, branches: [b] });
+    await login("login", employee);
+  }
+  await owner("master/product", {
+    name: "Test",
+    category: "Test",
+    department: "Men",
+    variants: ["M", "L"].map((size) => ({
+      sku: "T-" + size,
+      size,
+      colour: "Blue",
+      price: 10000,
+      mrp: 10000,
+      cost: 2000,
+      rate: 0,
+      inclusive: true,
+    })),
+  });
+  const variants = (await owner("state")).products,
+    lines = variants.map((v) => ({ variant: v.id, qty: 2 }));
+  await owner("doc", { kind: "opening", branch: source, key: key(), lines });
+  assert.ok(
+    (await sender("transfer-destinations?branch=" + source)).some(
+      (b) => b.id === dest,
+    ),
+  );
+  const transfer = await sender("transfers", {
+    branch: source,
+    destination: dest,
+    key: key(),
+    lines,
+  });
+  await sender("transfers/" + transfer.id, {}, 403);
+  await receiver("transfers/" + transfer.id, {});
+  const sale = {
+    branch: dest,
+    key: key(),
+    kind: "sale",
+    lines: variants.map((v) => ({ variant: v.id, qty: 1 })),
+    payments: [{ method: "card", amount: 20000 }],
+  };
+  const bill = await cashier("doc", sale);
+  const cancel = {
+    ...sale,
+    kind: "cancel",
+    original: bill.id,
+    key: key(),
+    note: "Wrong items",
+  };
+  await cashier("doc", cancel, 403);
+  const creditNote = await receiver("doc", cancel);
+  assert.equal((await receiver("doc", cancel)).id, creditNote.id);
+  assert.equal((await receiver("invoice/" + creditNote.id)).total, -20000);
+  const result = await receiver("state?branch=" + dest);
+  assert.ok(
+    result.products.every((p) => p.stock === 2 && p.stock_value === 4000),
+  );
+  await receiver("doc", { ...cancel, key: key() }, 400);
+  assert.ok(
+    (await owner("audit")).some(
+      (a) => a.action === "cancel" && a.entity === creditNote.id,
+    ),
+  );
 });

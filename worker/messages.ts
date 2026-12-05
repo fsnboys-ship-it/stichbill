@@ -91,7 +91,7 @@ export async function dispatch(e: Env, send: typeof fetch = fetch) {
   ).run();
   const work = await rows(
     e,
-    "select m.*,c.phone,c.consent from messages m join contacts c on c.t=m.t and c.id=m.party where m.state in ('queued','retry') and m.next<=? limit 20",
+    "select m.* from messages m where m.state in ('queued','retry') and m.next<=? limit 20",
     now(),
   );
   for (const m of work) {
@@ -102,7 +102,13 @@ export async function dispatch(e: Env, send: typeof fetch = fetch) {
       m.id,
     );
     if (!claimed) continue;
-    if (!m.consent) {
+    const recipient = await one(
+      e,
+      "select phone from contacts where t=? and id=? and consent=1 and phone!=''",
+      m.t,
+      m.party,
+    );
+    if (!recipient) {
       await sql(
         e,
         "update messages set state='opted-out' where id=?",
@@ -125,7 +131,7 @@ export async function dispatch(e: Env, send: typeof fetch = fetch) {
           },
           body: JSON.stringify({
             messaging_product: "whatsapp",
-            to: m.phone.replace(/^\+/, ""),
+            to: recipient.phone.replace(/^\+/, ""),
             type: "template",
             template: {
               name: m.template,

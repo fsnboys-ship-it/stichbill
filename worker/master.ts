@@ -205,6 +205,7 @@ export async function master(e: Env, u: User, kind: string, body: any) {
           .default(""),
         email: z.union([email, z.literal("")]).default(""),
         location: optional,
+        notes: z.string().trim().max(400).optional(),
         gstin: z
           .string()
           .regex(/^([0-9]{2}[A-Z0-9]{13})?$/)
@@ -249,7 +250,7 @@ export async function master(e: Env, u: User, kind: string, body: any) {
     ops = [
       sql(
         e,
-        "insert into contacts(t,id,kind,name,phone,location,groupname,birthday,anniversary,consent,gstin,state,email) values(?,?,?,?,?,?,?,?,?,?,?,?,?) on conflict(t,id) do update set name=excluded.name,phone=excluded.phone,location=excluded.location,groupname=excluded.groupname,birthday=excluded.birthday,anniversary=excluded.anniversary,consent=excluded.consent,gstin=excluded.gstin,state=excluded.state,email=excluded.email",
+        "insert into contacts(t,id,kind,name,phone,location,groupname,birthday,anniversary,consent,gstin,state,email,notes) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?) on conflict(t,id) do update set name=excluded.name,phone=excluded.phone,location=excluded.location,groupname=excluded.groupname,birthday=excluded.birthday,anniversary=excluded.anniversary,consent=excluded.consent,gstin=excluded.gstin,state=excluded.state,email=excluded.email,notes=coalesce(?,contacts.notes)",
         t,
         entity,
         d.kind,
@@ -263,6 +264,8 @@ export async function master(e: Env, u: User, kind: string, body: any) {
         d.gstin,
         d.state,
         d.email,
+        d.notes ?? "",
+        d.notes ?? null,
       ),
     ];
     if (
@@ -294,6 +297,7 @@ export async function master(e: Env, u: User, kind: string, body: any) {
       rate: cash.max(10000),
       inclusive: z.boolean(),
       low: cash.default(2),
+      active: z.boolean().default(true),
     });
     const d = z
       .object({
@@ -305,6 +309,7 @@ export async function master(e: Env, u: User, kind: string, body: any) {
         image: optional,
         description: optional,
         unit: label.default("piece"),
+        style_active: z.boolean().default(true),
         scale: z
           .union([z.literal(1), z.literal(10), z.literal(100), z.literal(1000)])
           .default(1),
@@ -331,19 +336,21 @@ export async function master(e: Env, u: User, kind: string, body: any) {
       ),
       sql(
         e,
-        "insert into product_details(t,product,description,unit,scale) values(?,?,?,?,?)",
+        "insert into product_details(t,product,description,unit,scale,active) values(?,?,?,?,?,?)",
         t,
         fresh,
         d.description,
         d.unit,
         d.scale,
+        +d.style_active,
       ),
-      ...d.variants.map((x) =>
-        sql(
+      ...d.variants.flatMap((x) => {
+        const variantId = id();
+        const insert = sql(
           e,
           "insert into variants(t,id,product,sku,barcode,size,colour,mrp,cost,price,rate,inclusive,low) values(?,?,?,?,?,?,?,?,?,?,?,?,?)",
           t,
-          id(),
+          variantId,
           fresh,
           x.sku,
           x.barcode || null,
@@ -355,8 +362,19 @@ export async function master(e: Env, u: User, kind: string, body: any) {
           x.rate,
           +x.inclusive,
           x.low,
-        ),
-      ),
+        );
+        return x.active
+          ? [insert]
+          : [
+              insert,
+              sql(
+                e,
+                "insert into variant_status(t,variant,active) values(?,?,0)",
+                t,
+                variantId,
+              ),
+            ];
+      }),
     ];
   } else if (kind === "variant") {
     permit(u, "owner", "manager");
@@ -582,7 +600,7 @@ export async function master(e: Env, u: User, kind: string, body: any) {
       shop: "select name,state,mode,gstin,prefix from shops",
       staff: "select name,email,role,active from users",
       variant:
-        "select sku,price,cost,coalesce((select active from variant_status where t=variants.t and variant=variants.id),1) active from variants",
+        "select sku,barcode,price,cost,mrp,size,colour,rate,inclusive,low,coalesce((select active from product_details where t=variants.t and product=variants.product),1) style_active,coalesce((select active from variant_status where t=variants.t and variant=variants.id),1) active from variants",
       contact: "select name,groupname,consent from contacts",
     };
     const before = await one(
@@ -594,7 +612,20 @@ export async function master(e: Env, u: User, kind: string, body: any) {
     const fields: Record<string, string[]> = {
       shop: ["name", "state", "mode", "gstin", "prefix"],
       staff: ["name", "email", "role", "active", "branches"],
-      variant: ["sku", "price", "cost", "active", "style_active"],
+      variant: [
+        "sku",
+        "barcode",
+        "price",
+        "cost",
+        "mrp",
+        "size",
+        "colour",
+        "rate",
+        "inclusive",
+        "low",
+        "active",
+        "style_active",
+      ],
       contact: ["name", "groupname", "consent", "credit_limit", "discount_bps"],
     };
     const after = Object.fromEntries(

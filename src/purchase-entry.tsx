@@ -13,6 +13,8 @@ export function PurchaseEntry({
 }) {
   const [drafts, setDrafts] = useState<Row[]>([]),
     [interstate, setInterstate] = useState(false),
+    [extra, setExtra] = useState(0),
+    [invoiceDate, setInvoiceDate] = useState(businessDay()),
     [reference, setReference] = useState(""),
     [revision, setRevision] = useState(1),
     [record, setRecord] = useState(""),
@@ -26,6 +28,8 @@ export function PurchaseEntry({
     task = useTask();
   const snapshot = JSON.stringify({
     supplier,
+    additional_cost: Math.round(extra * 100),
+    invoice_date: invoiceDate,
     reference,
     interstate,
     note,
@@ -44,6 +48,8 @@ export function PurchaseEntry({
   };
   const clear = () => {
     setRecord("");
+    setExtra(0);
+    setInvoiceDate(businessDay());
     setReference("");
     setInterstate(false);
     setRevision(1);
@@ -57,6 +63,8 @@ export function PurchaseEntry({
   };
   const edit = (d: Row) => {
     setRecord(d.id);
+    setExtra(d.additional_cost / 100);
+    setInvoiceDate(d.invoice_date);
     setReference(d.reference);
     setInterstate(!!d.interstate);
     setRevision(d.revision);
@@ -66,6 +74,8 @@ export function PurchaseEntry({
     setSavedSnapshot(
       JSON.stringify({
         supplier: d.supplier,
+        additional_cost: d.additional_cost,
+        invoice_date: d.invoice_date,
         reference: d.reference,
         interstate: !!d.interstate,
         note: d.note,
@@ -79,6 +89,8 @@ export function PurchaseEntry({
       branch: s.branch,
       supplier,
       revision,
+      additional_cost: Math.round(extra * 100),
+      invoice_date: invoiceDate,
       reference,
       interstate,
       note,
@@ -107,6 +119,24 @@ export function PurchaseEntry({
         <div className="actions">
           <button onClick={clear}>New purchase</button>
         </div>
+        <label>
+          Additional non-taxable supplier charges ₹
+          <input
+            type="number"
+            min="0"
+            step=".01"
+            value={extra}
+            onChange={(e) => setExtra(Number(e.target.value))}
+          />
+        </label>
+        <label>
+          Supplier invoice date
+          <input
+            type="date"
+            value={invoiceDate}
+            onChange={(e) => setInvoiceDate(e.target.value)}
+          />
+        </label>
         <label>
           Supplier
           <select
@@ -258,9 +288,17 @@ export function PurchaseEntry({
       </Panel>
       <Panel title="Purchase drafts">
         <Table
-          headers={["Date", "Supplier", "Items", "Status", ""]}
+          headers={[
+            "Recorded",
+            "Invoice date",
+            "Supplier",
+            "Items",
+            "Status",
+            "",
+          ]}
           rows={drafts.map((d) => [
             businessDay(d.created),
+            d.invoice_date || "—",
             d.supplier_name,
             d.lines.reduce((n: number, l: Line) => n + l.qty, 0),
             d.status,

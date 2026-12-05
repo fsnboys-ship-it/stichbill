@@ -43,7 +43,7 @@ const db = new Promise<IDBDatabase>((ok, bad) => {
   req.onsuccess = () => ok(req.result);
   req.onerror = () => bad(req.error);
 });
-export async function store(key: string, value?: unknown): Promise<any> {
+async function raw(key: string, value?: unknown): Promise<any> {
   const database = await db;
   return new Promise((ok, bad) => {
     const tx = database.transaction(
@@ -59,6 +59,51 @@ export async function store(key: string, value?: unknown): Promise<any> {
           : obj.put(value, key);
     tx.oncomplete = () => ok(r.result);
     tx.onerror = () => bad(tx.error);
+  });
+}
+const userPrefix = (key: string) => key.split("/").slice(0, 2).join("/") + "/";
+const encode = (s: string) => new TextEncoder().encode(s);
+async function cipherKey(key: string): Promise<CryptoKey> {
+  const slot = userPrefix(key) + "device-key";
+  const existing = await raw(slot);
+  if (existing) return existing;
+  const generated = await crypto.subtle.generateKey(
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"],
+  );
+  await raw(slot, generated);
+  return generated;
+}
+async function seal(key: string, value: unknown) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const bytes = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv, additionalData: encode(key) },
+    await cipherKey(key),
+    encode(JSON.stringify(value)),
+  );
+  return { encrypted: 1, iv, bytes };
+}
+async function readDevice(key: string) {
+  const value = await raw(key);
+  if (value === undefined) return undefined;
+  if (value.encrypted !== 1) {
+    // Upgrade prior local drafts without discarding pending sales.
+    await raw(key, await seal(key, value));
+    return value;
+  }
+  const bytes = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: value.iv, additionalData: encode(key) },
+    await cipherKey(key),
+    value.bytes,
+  );
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+export function store(key: string, value?: unknown): Promise<any> {
+  return navigator.locks.request(userPrefix(key), async () => {
+    if (value === undefined) return readDevice(key);
+    if (value === null) return raw(key, null);
+    return raw(key, await seal(key, value));
   });
 }
 export const scope = (s: State) => [s.user.t, s.user.id, s.branch].join("/");
@@ -106,28 +151,27 @@ export function csv(name: string, data: Row[]) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(href), 1000);
 }
-// Serialize queue updates across tabs using a single IndexedDB read/write transaction.
+// Web Locks serialize encryption and read/modify/write across tabs. Queue and cart commit together.
 export async function queueUpdate(
   key: string,
   update: (items: Row[]) => Row[],
   clearDraft = false,
 ): Promise<Row[]> {
-  const database = await db;
-  return new Promise((ok, bad) => {
-    const tx = database.transaction("retail", "readwrite"),
-      obj = tx.objectStore("retail"),
-      r = obj.get(key);
-    let next: Row[] = [];
-    r.onsuccess = () => {
-      next = update(r.result ?? []);
-      obj.put(next, key);
+  return await navigator.locks.request(userPrefix(key), async () => {
+    const next = update((await readDevice(key)) ?? []);
+    const encrypted = await seal(key, next),
+      database = await db;
+    await new Promise<void>((ok, bad) => {
+      const tx = database.transaction("retail", "readwrite"),
+        obj = tx.objectStore("retail");
+      obj.put(encrypted, key);
       if (clearDraft) obj.delete(key.replace(/queue$/, "draft"));
-    };
-    tx.oncomplete = () => ok(next);
-    tx.onerror = () => bad(tx.error);
+      tx.oncomplete = () => ok();
+      tx.onabort = () => bad(tx.error);
+    });
+    return next;
   });
 }
-
 export async function deviceKeys(prefix: string) {
   const database = await db;
   return new Promise<string[]>((ok, bad) => {
@@ -141,6 +185,22 @@ export async function deviceKeys(prefix: string) {
   });
 }
 export async function clearDeviceUser(prefix: string) {
-  const keys = await deviceKeys(prefix);
-  for (const key of keys) await store(key, null);
+  await navigator.locks.request(prefix, async () => {
+    const database = await db;
+    await new Promise<void>((ok, bad) => {
+      const tx = database.transaction("retail", "readwrite");
+      tx.objectStore("retail").delete(
+        IDBKeyRange.bound(prefix, prefix + "\uffff"),
+      );
+      tx.oncomplete = () => ok();
+      tx.onabort = () => bad(tx.error);
+    });
+  });
+  for (const slot of Object.keys(sessionStorage)) {
+    if (
+      slot.startsWith("exchange/" + prefix.split("/")[1] + "/") ||
+      slot.startsWith("wallet-adjust/" + prefix.split("/")[1] + "/")
+    )
+      sessionStorage.removeItem(slot);
+  }
 }

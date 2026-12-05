@@ -117,7 +117,21 @@ function App() {
     const seq = ++request.current;
     const x: State = await api(
       "state?view=" + encodeURIComponent(view) + (b ? "&branch=" + b : ""),
-    );
+    ).catch(async (error) => {
+      if (
+        seq === request.current &&
+        (error.status === 401 || error.status === 403)
+      ) {
+        const scopeKey = sessionStorage.getItem("stich-scope");
+        sessionStorage.removeItem("stich-scope");
+        set(null);
+        if (scopeKey)
+          await clearDeviceUser(
+            scopeKey.split("/").slice(0, 2).join("/") + "/",
+          );
+      }
+      throw error;
+    });
     if (seq !== request.current) return;
     set(x);
     const k = scope(x);
@@ -149,6 +163,10 @@ function App() {
         const k = sessionStorage.getItem("stich-scope");
         if (!e.status && k) {
           const saved = await store(k + "/state");
+          if (saved && saved.user.sessionExpires <= Date.now() / 1000) {
+            sessionStorage.removeItem("stich-scope");
+            await clearDeviceUser(k.split("/").slice(0, 2).join("/") + "/");
+          }
           if (saved && saved.user.sessionExpires > Date.now() / 1000) {
             set(saved);
             return;
@@ -164,12 +182,42 @@ function App() {
       () => {
         sessionStorage.removeItem("stich-scope");
         set(null);
+        void clearDeviceUser(s.user.t + "/" + s.user.id + "/");
         err("Session expired. Sign in to continue.");
       },
       Math.max(0, s.user.sessionExpires * 1000 - Date.now()),
     );
     return () => clearTimeout(timer);
   }, [s?.user.sessionExpires]);
+  useEffect(() => {
+    if (!s) return;
+    let current = true;
+    const prefix = s.user.t + "/" + s.user.id + "/";
+    const check = async () => {
+      if (!navigator.onLine) return;
+      try {
+        const account = await api("session?branch=" + s.branch);
+        if (account.user === s.user.id && account.role === s.user.role) return;
+      } catch (e) {
+        if (![401, 403].includes((e as { status: number }).status)) return;
+      }
+      if (!current) return;
+      ++request.current;
+      sessionStorage.removeItem("stich-scope");
+      set(null);
+      await clearDeviceUser(prefix);
+      err("Access changed. Sign in again.");
+    };
+    const interval = setInterval(check, 60000);
+    window.addEventListener("focus", check);
+    window.addEventListener("online", check);
+    return () => {
+      current = false;
+      clearInterval(interval);
+      window.removeEventListener("focus", check);
+      window.removeEventListener("online", check);
+    };
+  }, [s?.user.id, s?.user.role, s?.branch]);
   if (location.pathname === "/admin") return <Admin />;
   if (loading) return <main>Opening Stich Bill…</main>;
   if (!s)

@@ -68,6 +68,7 @@ test("browser onboarding, offline queue, reconnect, PDF, thermal print and manua
       variants: [
         {
           sku: "DEN-M",
+          barcode: "8901234567890",
           size: "M",
           colour: "Blue",
           price: 30000,
@@ -103,6 +104,35 @@ test("browser onboarding, offline queue, reconnect, PDF, thermal print and manua
     await expect(
       page.getByRole("button", { name: /Denim jacket/ }),
     ).toBeVisible();
+    const manifest = await (
+      await ctx.request.get(base + "/app.webmanifest")
+    ).json();
+    assert.equal(manifest.display, "standalone");
+    for (const icon of manifest.icons)
+      assert.equal(
+        (await ctx.request.get(base + icon.src)).headers()["content-type"],
+        "image/png",
+      );
+    const scanner = page.getByRole("textbox", { name: "Search products" });
+    await scanner.pressSequentially("8901234567890");
+    await scanner.press("Enter");
+    await expect(
+      page.getByText("Denim jacket · M", { exact: true }),
+    ).toBeVisible();
+    page.once("dialog", (d) => d.accept("Counter one"));
+    await page.getByRole("button", { name: "Hold bill" }).click();
+    await expect(
+      page.getByText("Denim jacket · M", { exact: true }),
+    ).toHaveCount(0);
+    await page.getByRole("button", { name: "Resume Counter one" }).click();
+    await expect(
+      page.getByText("Denim jacket · M", { exact: true }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "−", exact: true }).first().click();
+    await page.evaluate(async () => {
+      const reg = await navigator.serviceWorker.ready;
+      if (!reg.active) throw Error("Service worker is not active");
+    });
     await ctx.setOffline(true);
     await page.reload();
     await page.getByRole("button", { name: "Create a bill" }).click();
@@ -122,6 +152,28 @@ test("browser onboarding, offline queue, reconnect, PDF, thermal print and manua
     await expect(
       page.getByRole("heading", { name: "Pending sale" }),
     ).toHaveCount(2);
+    const encrypted = await page.evaluate(async () => {
+      const key = sessionStorage.getItem("stich-scope");
+      const database = await new Promise((ok) => {
+        const r = indexedDB.open("stich-retail");
+        r.onsuccess = () => ok(r.result);
+      });
+      const read = (name) =>
+        new Promise((ok) => {
+          const r = database
+            .transaction("retail")
+            .objectStore("retail")
+            .get(name);
+          r.onsuccess = () => ok(r.result);
+        });
+      const queue = await read(key + "/queue"),
+        deviceKey = await read(
+          key.split("/").slice(0, 2).join("/") + "/device-key",
+        );
+      database.close();
+      return { version: queue.encrypted, extractable: deviceKey.extractable };
+    });
+    assert.deepEqual(encrypted, { version: 1, extractable: false });
     await ctx.setOffline(false);
     await expect(page.getByText(/^Invoice SB-/)).toBeVisible({
       timeout: 30000,
@@ -197,6 +249,14 @@ test("shop operator creates a metre product, receives stock, bills a length and 
     await click("Products");
     await fill("Product name", "Test fabric");
     await fill("Category", "Fabric");
+    await page.getByLabel("Product photo", { exact: true }).setInputFiles({
+      name: "test.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZlCMAAAAASUVORK5CYII=",
+        "base64",
+      ),
+    });
     await fill("Description", "Cotton roll");
     await fill("Stock unit (piece, metre, kg, set or custom)", "metre");
     await page.getByLabel("Quantity precision").selectOption("100");
@@ -251,6 +311,35 @@ test("shop operator creates a metre product, receives stock, bills a length and 
           )[0].amount,
       )
       .toBe(1200);
+    const day = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+    const totals = (
+      await (
+        await request.get(url("business-totals?from=" + day + "&to=" + day))
+      ).json()
+    )[0];
+    assert.deepEqual(
+      [
+        totals.sales,
+        totals.revenue,
+        totals.cost,
+        totals.expenses,
+        totals.stock_value,
+      ],
+      [15000, 15000, 3000, 1200, 2500],
+    );
+    await click("Correction history");
+    await expect(
+      page.getByRole("columnheader", { name: "Previous amount" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("cell", { name: "₹10.00", exact: true }),
+    ).toBeVisible();
+    await click("Close history");
     await click("Reports");
     await expect(page.getByText("Net profit", { exact: true })).toBeVisible();
     await expect(page.getByText("₹108.00", { exact: true })).toBeVisible();
@@ -262,15 +351,184 @@ test("shop operator creates a metre product, receives stock, bills a length and 
     for await (const chunk of reader) contents += chunk;
     assert.match(contents, /business_date/);
     assert.match(contents, /15000/);
+    await page.getByLabel("Report period").selectOption("custom");
+    await fill("Start date", "2001-01-01");
+    await fill("End date", "2001-01-02");
+    await expect(
+      page.getByRole("button", { name: "Transactions CSV" }),
+    ).toBeDisabled();
     await click("Inventory");
     await click("Products");
+    const oldPhoto = (await state()).products[0].image;
+    assert.ok(oldPhoto);
     await click("Edit");
+    await page.getByLabel("Product photo", { exact: true }).setInputFiles({
+      name: "replacement.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZlCMAAAAASUVORK5CYII=",
+        "base64",
+      ),
+    });
+    await click("Save product");
+    await expect
+      .poll(async () => (await state()).products[0].image)
+      .not.toBe(oldPhoto);
+    await click("Edit");
+    await click("Variant edit history");
+    await expect(
+      page.getByText("Changed fields", { exact: true }),
+    ).toBeVisible();
+    await page.getByLabel("Remove product photo").check();
     await page.getByLabel("Active variant", { exact: true }).uncheck();
     await click("Save product");
     await expect.poll(async () => (await state()).products[0].active).toBe(0);
+    assert.equal((await state()).products[0].image, "");
     await click("Billing");
     await expect(page.getByRole("button", { name: /Test fabric/ })).toHaveCount(
       0,
+    );
+    await ctx.clearCookies();
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(
+      page.getByRole("button", { name: "Sign in", exact: true }),
+    ).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(async () => {
+          const db = await new Promise((ok) => {
+            const r = indexedDB.open("stich-retail");
+            r.onsuccess = () => ok(r.result);
+          });
+          const n = await new Promise((ok) => {
+            const r = db.transaction("retail").objectStore("retail").count();
+            r.onsuccess = () => ok(r.result);
+          });
+          db.close();
+          return n;
+        }),
+      )
+      .toBe(0);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("mobile catalogue import, Code 128 label, scanner checkout and logout", async () => {
+  assert.ok(["localhost", "127.0.0.1"].includes(new URL(base).hostname));
+  const browser = await chromium.launch({
+    executablePath:
+      process.env.CHROMIUM_PATH ??
+      (existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined),
+    args: ["--no-sandbox"],
+  });
+  try {
+    const ctx = await browser.newContext({
+        viewport: { width: 390, height: 844 },
+        isMobile: true,
+        hasTouch: true,
+      }),
+      page = await ctx.newPage();
+    const request = ctx.request;
+    const post = async (path, data) => {
+      const r = await request.post(base + "/api/" + path, { data });
+      assert.ok(r.ok(), await r.text());
+      return r.json();
+    };
+    await post("register", {
+      name: "Operator",
+      shop: "Test shop",
+      branch: "West",
+      business: "Test Co",
+      email: crypto.randomUUID() + "@example.test",
+      password: crypto.randomUUID(),
+    });
+    await page.goto(base);
+    const click = (name) =>
+      page.getByRole("button", { name, exact: true }).click();
+    await click("Inventory");
+    await click("Products");
+    await page.getByText("Import or export product details").click();
+    const file = {
+      format: "stitchbill-catalogue-v1",
+      styles: [
+        {
+          name: "Blue tee",
+          category: "Clothing",
+          department: "Men",
+          brand: "Local",
+          hsn: "",
+          description: "Summer",
+          unit: "piece",
+          scale: 1,
+          style_active: true,
+          variants: [
+            {
+              sku: "BT-M",
+              barcode: "89012345",
+              size: "M",
+              colour: "Blue",
+              mrp: 50000,
+              cost: 25000,
+              price: 50000,
+              rate: 0,
+              inclusive: true,
+              low: 1,
+              active: true,
+            },
+          ],
+        },
+      ],
+    };
+    await page.getByLabel("Catalogue file").setInputFiles({
+      name: "catalogue.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(file)),
+    });
+    await click("Import product file");
+    await expect(
+      page.getByText("1 styles added. 0 existing styles skipped."),
+    ).toBeVisible();
+    await click("Import product file");
+    await expect(
+      page.getByText("0 styles added. 1 existing styles skipped."),
+    ).toBeVisible();
+    const download = page.waitForEvent("download");
+    await click("Export product file");
+    const stream = await (await download).createReadStream();
+    let data = "";
+    for await (const chunk of stream) data += chunk;
+    assert.deepEqual(JSON.parse(data), file);
+    await click("Barcode label");
+    await expect(
+      page.getByRole("dialog").locator("svg rect").first(),
+    ).toBeVisible();
+    await expect(page.getByRole("dialog").locator("svg text")).toHaveText(
+      "89012345",
+    );
+    await click("Close label");
+    const state = await (await request.get(base + "/api/state")).json();
+    await post("doc", {
+      kind: "opening",
+      key: crypto.randomUUID(),
+      branch: state.branch,
+      lines: [{ variant: state.products[0].id, qty: 2 }],
+    });
+    await click("Billing");
+    const scan = page.getByRole("textbox", { name: "Search products" });
+    await scan.fill("89012345");
+    await scan.press("Enter");
+    const view = page.getByRole("button", { name: /View bill/ });
+    if (await view.isVisible()) await view.click();
+    await click("Complete sale");
+    await expect(page.getByText(/^Invoice SB-/)).toBeVisible();
+    await click("Sign out");
+    await expect(
+      page.getByRole("button", { name: "Sign in", exact: true }),
+    ).toBeVisible();
+    assert.equal(
+      await page.evaluate(() => sessionStorage.getItem("stich-scope")),
+      null,
     );
   } finally {
     await browser.close();

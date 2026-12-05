@@ -34,6 +34,7 @@ const schema = z.object({
   ]),
   key: z.uuid(),
   walletAmount: cash.optional(),
+  additionalCost: cash.optional(),
   authorizeZero: z.literal(true).optional(),
   expectedActor: z.uuid().optional(),
   seller: z.uuid().optional(),
@@ -72,6 +73,7 @@ export async function post(
   body: unknown,
   batch?: D1PreparedStatement[],
   balances = new Map<string, { qty: number; value: number }>(),
+  receiver?: User,
 ) {
   const a = schema.parse(body),
     t = u.t,
@@ -154,7 +156,8 @@ export async function post(
     fail("Choose a matching customer or supplier");
   if (k === "transfer") {
     if (!a.destination || a.destination === b) fail("Select another branch");
-    await branch(e, u, a.destination);
+    if (receiver && receiver.t !== t) fail("Destination unavailable", 403);
+    await branch(e, receiver ?? u, a.destination);
   }
   const old = original ? JSON.parse(original.data) : null;
   const oldLines = original
@@ -260,6 +263,24 @@ export async function post(
     }
     return { ...l, ...p };
   });
+  if (a.additionalCost) {
+    if (!receive || original)
+      fail("Additional cost requires a direct purchase receipt");
+    const base = items.reduce((n, l) => n + l.base, 0);
+    if (!base) fail("Additional costs require a positive goods value");
+    let prior = 0;
+    for (const l of items) {
+      const next = prior + l.base;
+      const share =
+        proportional(a.additionalCost, next, base) -
+        proportional(a.additionalCost, prior, base);
+      l.base += share;
+      l.total += share;
+      prior = next;
+    }
+    if (items.reduce((n, l) => n + l.total, 0) > 1e9)
+      fail("Receipt exceeds supported amount");
+  }
   const inventoryOps = new Map<string, D1PreparedStatement[]>();
   const extendedCosts = new Map<string, number>();
   for (const line of items) {
@@ -480,6 +501,7 @@ export async function post(
   const sign = reverse ? -1 : 1,
     snapshot = JSON.stringify({
       discountAudit,
+      additionalCost: a.additionalCost ?? 0,
       shop: old?.shop ?? shop,
       contact: contact
         ? {
