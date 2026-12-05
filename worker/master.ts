@@ -37,7 +37,7 @@ export async function state(
     lead = ["manager", "owner"].includes(u.role);
   const needs = (...screens: string[]) =>
     !view || screens.includes(view.split("/")[0]);
-  const billing = view.startsWith("Billing/") ? view.slice(7) : "New bill";
+  const billing = view.startsWith("Billing/") ? view.slice("Billing/".length) : "New bill";
   const needsDocs =
     needs("Dashboard", "Reports", "Purchase entry ", "Customers", "Settings") ||
     (needs("Billing") &&

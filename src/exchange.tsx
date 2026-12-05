@@ -60,6 +60,7 @@ export function ExchangeDesk({
       <label>
         Original sale
         <select
+          aria-label="Original sale"
           defaultValue=""
           onChange={(e) =>
             task.run(async () => {
@@ -91,6 +92,7 @@ export function ExchangeDesk({
                 type="number"
                 min="0"
                 step={1 / (i.scale ?? 1)}
+                aria-label={"Return quantity " + i.sku}
                 value={back[i.variant] ?? 0}
                 onChange={(e) =>
                   setBack({ ...back, [i.variant]: Number(e.target.value) })
@@ -100,7 +102,11 @@ export function ExchangeDesk({
           />
           <label>
             Replacement
-            <select value={variant} onChange={(e) => choose(e.target.value)}>
+            <select
+              aria-label="Replacement"
+              value={variant}
+              onChange={(e) => choose(e.target.value)}
+            >
               <option value="">Choose item</option>
               {s.products
                 .filter((p) => p.active && p.style_active)
@@ -127,6 +133,7 @@ export function ExchangeDesk({
                 type="number"
                 min="0"
                 step={1 / p.scale}
+                aria-label={"Replacement quantity " + p.sku}
                 value={out[p.id]}
                 onChange={(e) =>
                   setOut({ ...out, [p.id]: Number(e.target.value) })

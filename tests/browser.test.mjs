@@ -534,3 +534,116 @@ test("mobile catalogue import, Code 128 label, scanner checkout and logout", asy
     await browser.close();
   }
 });
+
+test("shop operator exchanges two sizes and collects the price difference", async () => {
+  assert.ok(["127.0.0.1", "localhost"].includes(new URL(base).hostname));
+  const browser = await chromium.launch({
+    executablePath:
+      process.env.CHROMIUM_PATH ??
+      (existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined),
+    args: ["--no-sandbox"],
+  });
+  try {
+    const ctx = await browser.newContext(),
+      page = await ctx.newPage(),
+      request = ctx.request;
+    page.setDefaultTimeout(10000);
+    const api = async (path, body) => {
+      const response = await request.fetch(base + "/api/" + path, {
+        method: body ? "POST" : "GET",
+        data: body,
+      });
+      assert.ok(response.ok(), await response.text());
+      return response.json();
+    };
+    await api("register", {
+      name: "Staff",
+      shop: "Test",
+      branch: "Branch",
+      business: "Clothing",
+      email: crypto.randomUUID() + "@example.test",
+      password: crypto.randomUUID(),
+    });
+    const { branch } = await api("state");
+    const variants = ["M", "L", "XL"].map((size, i) => ({
+      sku: "TEE-" + size,
+      size,
+      colour: "Blue",
+      mrp: 10000 + 5000 * i,
+      price: 10000 + 5000 * i,
+      cost: 5000,
+      rate: 0,
+      inclusive: true,
+    }));
+    await api("master/product", {
+      name: "Tee",
+      category: "Cotton",
+      department: "Unisex",
+      variants,
+    });
+    const products = (await api("state")).products;
+    const line = (size, qty) => ({
+      variant: products.find((v) => v.size === size).id,
+      qty,
+    });
+    const doc = (kind, items, payments = []) =>
+      api("doc", {
+        kind,
+        key: crypto.randomUUID(),
+        branch,
+        lines: items,
+        payments,
+      });
+    await doc(
+      "opening",
+      ["M", "L", "XL"].map((size) => line(size, 3)),
+    );
+    const sold = await doc(
+      "sale",
+      [line("M", 1), line("L", 1)],
+      [{ method: "cash", amount: 25000 }],
+    );
+    await page.goto(base);
+    const click = (name) =>
+      page.getByRole("button", { name, exact: true }).click();
+    await click("Billing");
+    await click("Sales returns");
+    await page
+      .getByLabel("Original sale", { exact: true })
+      .selectOption(sold.id);
+    for (const sku of ["TEE-M", "TEE-L"])
+      await page
+        .getByLabel("Return quantity " + sku, { exact: true })
+        .fill("1");
+    await page
+      .getByLabel("Replacement", { exact: true })
+      .selectOption(line("XL", 1).variant);
+    await click("Add replacement");
+    await click("Add replacement");
+    await page.getByLabel("Reason for exchange").fill("Different size");
+    await expect(page.getByText(/Collect ₹150.00/)).toBeVisible();
+    await click("Confirm exchange");
+    await expect(
+      page.getByText("Exchange saved", { exact: true }),
+    ).toBeVisible();
+    const state = await api("state");
+    assert.deepEqual(
+      ["M", "L", "XL"].map(
+        (size) => state.products.find((p) => p.size === size).stock,
+      ),
+      [3, 3, 1],
+    );
+    const refund = state.docs.find((d) => d.kind === "return"),
+      replacement = state.docs.find(
+        (d) => d.kind === "sale" && d.id !== sold.id,
+      );
+    assert.equal(refund.original, sold.id);
+    assert.equal(refund.total + replacement.total, 15000);
+    assert.equal(
+      (await api("invoice/" + refund.id)).data.note,
+      "Different size",
+    );
+  } finally {
+    await browser.close();
+  }
+});
