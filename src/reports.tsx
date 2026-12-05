@@ -1,3 +1,4 @@
+import { businessDay } from "../shared/business-date";
 import { useEffect, useState } from "react";
 import { api, csv, money, type State, type Row } from "./lib";
 import { Panel, Table } from "./ui";
@@ -9,9 +10,10 @@ export function Reports({ s }: { s: State }) {
     [branches, list] = useState<Row[]>([]),
     [expenses, setExpenses] = useState<Row[]>([]),
     [payroll, setPayroll] = useState<Row[]>([]),
-    [range, chooseRange] = useState("month");
-  const day = (v: string) =>
-    new Date(new Date(v).getTime() + 19800000).toISOString().slice(0, 10);
+    [range, chooseRange] = useState("month"),
+    [customFrom, changeFrom] = useState(businessDay().slice(0, 7) + "-01"),
+    [customTo, changeTo] = useState(businessDay());
+  const day = businessDay;
   const today = day(new Date().toISOString());
   const start = new Date(today + "T00:00:00Z");
   if (range === "week") start.setUTCDate(start.getUTCDate() - 6);
@@ -23,12 +25,14 @@ export function Reports({ s }: { s: State }) {
     start.setUTCMonth(0);
     start.setUTCDate(1);
   }
-  const from = start.toISOString().slice(0, 10);
+  const from =
+      range === "custom" ? customFrom : start.toISOString().slice(0, 10),
+    to = range === "custom" ? customTo : today;
   useEffect(() => {
-    api("branches-report?from=" + from)
+    api("branches-report?from=" + from + "&to=" + to)
       .then(list)
       .catch((e) => error(e.message));
-    api("reports?branch=" + s.branch + "&from=" + from)
+    api("reports?branch=" + s.branch + "&from=" + from + "&to=" + to)
       .then(set)
       .catch((e) => error(e.message));
     api("outgoings?branch=" + s.branch + "&kind=expense")
@@ -38,21 +42,30 @@ export function Reports({ s }: { s: State }) {
       api("outgoings?branch=" + s.branch + "&kind=payroll")
         .then(setPayroll)
         .catch((e) => error(e.message));
-  }, [s.branch, s.user.role, from]);
+  }, [s.branch, s.user.role, from, to]);
   const sales = s.docs.filter(
       (x) =>
-        ["sale", "return", "cancel"].includes(x.kind) && day(x.created) >= from,
+        ["sale", "return", "cancel"].includes(x.kind) &&
+        day(x.created) >= from &&
+        day(x.created) <= to,
     ),
     sold = sum(sales, "base"),
     cost = sum(products, "cost"),
     collections = s.payments.filter(
       (x) =>
-        ["sale", "return", "cancel", "customer-payment"].includes(x.kind) &&
-        day(x.created) >= from,
+        [
+          "sale",
+          "return",
+          "cancel",
+          "customer-payment",
+          "customer-payment-reversal",
+        ].includes(x.kind) &&
+        day(x.created) >= from &&
+        day(x.created) <= to,
     ),
     gst = sales.map((v) => ({
       number: v.number,
-      date: v.created.slice(0, 10),
+      date: businessDay(v.created),
       taxable: v.base / 100,
       CGST: v.cgst / 100,
       SGST: v.sgst / 100,
@@ -81,16 +94,34 @@ export function Reports({ s }: { s: State }) {
         s.docs.filter(
           (v) =>
             ["receive", "purchase-return"].includes(v.kind) &&
-            day(v.created) >= from,
+            day(v.created) >= from &&
+            day(v.created) <= to,
         ),
         "total",
       ),
     ],
-    ["Gross profit at recorded cost", sold - cost],
+    ["Gross profit", sold - cost],
+    ...(s.user.role === "owner"
+      ? [
+          [
+            "Net profit",
+            sold -
+              cost -
+              sum(
+                [...expenses, ...payroll].filter(
+                  (x) => !x.voided && x.paid_on >= from && x.paid_on <= to,
+                ),
+                "amount",
+              ),
+          ] as [string, number],
+        ]
+      : []),
     [
       "Recorded expenses",
       sum(
-        expenses.filter((x) => !x.voided && x.paid_on >= from),
+        expenses.filter(
+          (x) => !x.voided && x.paid_on >= from && x.paid_on <= to,
+        ),
         "amount",
       ),
     ],
@@ -99,7 +130,9 @@ export function Reports({ s }: { s: State }) {
           [
             "Salary payments",
             sum(
-              payroll.filter((x) => !x.voided && x.paid_on >= from),
+              payroll.filter(
+                (x) => !x.voided && x.paid_on >= from && x.paid_on <= to,
+              ),
               "amount",
             ),
           ] as [string, number],
@@ -121,11 +154,36 @@ export function Reports({ s }: { s: State }) {
   const weekMax = Math.max(1, ...week.map((x) => x.amount));
   const categoryTotals = new Map<string, number>();
   for (const p of products) {
-    const category =
-      s.products.find((v) => v.sku === p.sku)?.category ?? "Other";
+    const category = p.category ?? "Other";
     categoryTotals.set(category, (categoryTotals.get(category) ?? 0) + p.gross);
   }
   const categoryMax = Math.max(1, ...categoryTotals.values());
+  const supplierRows = s.contacts
+    .filter((c) => c.kind === "supplier")
+    .map((c) => {
+      const ds = s.docs.filter(
+        (d) =>
+          d.party === c.id && day(d.created) >= from && day(d.created) <= to,
+      );
+      return {
+        name: c.name,
+        purchases_paise: sum(
+          ds.filter((d) => d.kind === "receive"),
+          "total",
+        ),
+        returns_paise: -sum(
+          ds.filter((d) => d.kind === "purchase-return"),
+          "total",
+        ),
+        payments_paise: sum(
+          ds.filter((d) =>
+            ["supplier-payment", "supplier-payment-reversal"].includes(d.kind),
+          ),
+          "total",
+        ),
+        balance_now_paise: c.balance,
+      };
+    });
   return (
     <>
       <label>
@@ -134,9 +192,32 @@ export function Reports({ s }: { s: State }) {
           <option value="week">Last 7 days</option>
           <option value="month">This month</option>
           <option value="6months">Last 6 months</option>
+          <option value="custom">Custom dates</option>
           <option value="year">This year</option>
         </select>
       </label>
+      {range === "custom" && (
+        <>
+          <label>
+            Start date
+            <input
+              type="date"
+              value={customFrom}
+              onChange={(e) => changeFrom(e.target.value)}
+            />
+          </label>
+          <label>
+            End date
+            <input
+              type="date"
+              min={customFrom}
+              value={customTo}
+              onChange={(e) => changeTo(e.target.value)}
+            />
+          </label>
+        </>
+      )}
+      <button onClick={() => window.print()}>Print report / save PDF</button>
       <div className="metrics">
         {metrics.map(([k, n]) => (
           <div key={k}>
@@ -182,11 +263,16 @@ export function Reports({ s }: { s: State }) {
         <p>
           Gross margin {sold ? ((100 * (sold - cost)) / sold).toFixed(1) : "0"}%
           · Branch stock value{" "}
-          {money(s.products.reduce((n, v) => n + v.cost * v.stock, 0))}
+          {money(s.products.reduce((n, v) => n + v.stock_value, 0))}
         </p>
         <div className="actions">
           {[
-            ["Transactions", s.docs],
+            [
+              "Transactions",
+              s.docs
+                .filter((d) => day(d.created) >= from && day(d.created) <= to)
+                .map((d) => ({ ...d, business_date: day(d.created) })),
+            ],
             ["Stock", s.products],
             ["Customers", s.contacts.filter((v) => v.kind === "customer")],
             ["GST", gst],
@@ -201,6 +287,56 @@ export function Reports({ s }: { s: State }) {
             </button>
           ))}
         </div>
+      </Panel>
+      <Panel title="Cashier performance">
+        <Table
+          headers={["Cashier", "Sales transactions", "Sales incl. tax"]}
+          rows={[
+            ...new Set(
+              sales.filter((d) => d.kind === "sale").map((d) => d.cashier),
+            ),
+          ].map((c) => {
+            const ds = sales.filter(
+              (d) => d.cashier === c && d.kind === "sale",
+            );
+            return [c, ds.length, money(sum(ds, "total"))];
+          })}
+        />
+      </Panel>
+      <Panel title="Supplier report">
+        <button onClick={() => csv("supplier-report", supplierRows)}>
+          Supplier report CSV
+        </button>
+        <Table
+          headers={[
+            "Supplier",
+            "Purchases",
+            "Returns",
+            "Payments net of reversals",
+            "Outstanding now",
+          ]}
+          rows={supplierRows.map((r) => [
+            r.name,
+            money(r.purchases_paise),
+            money(r.returns_paise),
+            money(r.payments_paise),
+            money(r.balance_now_paise),
+          ])}
+        />
+      </Panel>
+      <Panel title="Payments by method">
+        <Table
+          headers={["Method", "Collected (manual)"]}
+          rows={["cash", "UPI", "card", "bank"].map((m) => [
+            m,
+            money(
+              sum(
+                collections.filter((p) => p.method === m),
+                "amount",
+              ),
+            ),
+          ])}
+        />
       </Panel>
       <Panel title="Compare branches">
         <Table

@@ -1,0 +1,3 @@
+CREATE TABLE discount_policy(t TEXT PRIMARY KEY REFERENCES tenants(id),bps INTEGER NOT NULL,amount INTEGER NOT NULL);
+CREATE TABLE discount_requests(t TEXT NOT NULL,request TEXT NOT NULL,branch TEXT NOT NULL,actor TEXT NOT NULL,fingerprint TEXT NOT NULL,original INTEGER NOT NULL,discount INTEGER NOT NULL,total INTEGER NOT NULL,approved TEXT,status TEXT NOT NULL DEFAULT 'pending',PRIMARY KEY(t,request),FOREIGN KEY(t,actor) REFERENCES users(t,id),FOREIGN KEY(t,branch) REFERENCES branches(t,id),FOREIGN KEY(t,approved) REFERENCES users(t,id));
+CREATE TABLE general_staff(t TEXT NOT NULL,user TEXT NOT NULL,PRIMARY KEY(t,user),FOREIGN KEY(t,user) REFERENCES users(t,id));

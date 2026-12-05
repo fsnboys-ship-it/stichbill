@@ -1,14 +1,26 @@
+import { businessDay } from "../shared/business-date";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { type Env, rows, one, fail } from "./core";
 export async function invoice(e: Env, t: string, id: string) {
   const doc = await one(e, "select * from docs where t=? and id=?", t, id);
   if (!doc) fail("Document unavailable", 404);
+  const data = JSON.parse(doc.data);
+  const lines = await rows(
+    e,
+    "select variant,used from lines where t=? and doc=?",
+    t,
+    id,
+  );
+  const used = new Map(lines.map((l) => [l.variant, l.used]));
+  for (const i of data.items) i.usedRaw = used.get(i.variant) ?? 0;
   return {
     ...doc,
-    data: JSON.parse(doc.data),
+    data,
     payments: await rows(
       e,
-      "select method,amount from payments where t=? and doc=?",
+      "select method,amount from payments where t=? and doc=? union all select 'store credit',-delta from wallet where t=? and doc=?",
+      t,
+      id,
       t,
       id,
     ),
@@ -40,7 +52,7 @@ export function strings(d: Record<string, any>) {
           "purchase-return": "Debit note",
           "customer-payment": "Payment receipt",
         }[d.kind as string] ?? d.kind),
-    d.number + "   " + d.created.slice(0, 10),
+    d.number + "   " + businessDay(d.created),
     originalNumber ? "Reference " + originalNumber : "",
     contact?.name ?? "Walk-in customer",
     d.data.salesperson?.name ? "Salesperson " + d.data.salesperson.name : "",
@@ -189,7 +201,7 @@ export async function printDocument(
     "</h2><b>" +
     h(d.number) +
     "</b> · " +
-    h(d.created.slice(0, 10)) +
+    h(businessDay(d.created)) +
     (originalNumber ? "<p>Original " + h(originalNumber) + "</p>" : "") +
     "<p>Bill to " +
     h(contact?.name ?? "Walk-in customer") +

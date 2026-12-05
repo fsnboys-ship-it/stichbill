@@ -11,7 +11,12 @@ import {
 } from "./lib";
 import { quote } from "../worker/pricing";
 import { Form, Panel, field } from "./ui";
-type Cart = { variant: string; qty: number; discount: number }[];
+type Cart = {
+  variant: string;
+  qty: number;
+  priceOverride?: number;
+  discount: number;
+}[];
 export function Receipt({ doc }: { doc: Row }) {
   const [share, set] = useState(""),
     t = useTask();
@@ -52,7 +57,9 @@ export function Receipt({ doc }: { doc: Row }) {
 export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
   const key = scope(s),
     [cart, setCart] = useState<Cart>([]),
+    [held, setHeld] = useState<Row[]>([]),
     [query, q] = useState(""),
+    [tileLimit, moreTiles] = useState(48),
     [party, pick] = useState(""),
     [customerSearch, searchCustomer] = useState(""),
     [newCustomer, showNewCustomer] = useState(false),
@@ -62,6 +69,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     [discount, disc] = useState(0),
     [inter, interstate] = useState(false),
     [method, pay] = useState("cash"),
+    [tenders, setTenders] = useState<Record<string, number>>({}),
     [part, split] = useState(0),
     [second, other] = useState("credit"),
     [ready, setReady] = useState(false),
@@ -70,7 +78,9 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     [msg, tell] = useState(""),
     ref = useRef(false),
     task = useTask();
-  const variants = s.products,
+  const variants = s.products.filter(
+      (p) => p.active !== 0 && p.style_active !== 0,
+    ),
     change = (v: string, delta: number) =>
       setCart((c) =>
         c.some((i) => i.variant === v)
@@ -81,23 +91,27 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
       );
   useEffect(() => {
     let live = true;
-    Promise.all([store(key + "/draft"), store(key + "/queue")]).then(
-      ([d, items]) => {
-        if (!live) return;
-        if (d) {
-          setCart(d.cart);
-          pick(d.party);
-          chooseSeller(d.seller ?? s.user.id);
-          disc(d.discount);
-          interstate(d.inter);
-          pay(d.method);
-          split(d.part);
-          other(d.second);
-        }
-        setQ(items ?? []);
-        setReady(true);
-      },
-    );
+    Promise.all([
+      store(key + "/draft"),
+      store(key + "/queue"),
+      store(key + "/held"),
+    ]).then(([d, items, savedHolds]) => {
+      if (!live) return;
+      if (d) {
+        setCart(d.cart);
+        pick(d.party);
+        chooseSeller(d.seller ?? s.user.id);
+        disc(d.discount);
+        interstate(d.inter);
+        pay(d.method);
+        split(d.part);
+        setTenders(d.tenders ?? {});
+        other(d.second);
+      }
+      setQ(items ?? []);
+      setHeld(savedHolds ?? []);
+      setReady(true);
+    });
     return () => {
       live = false;
     };
@@ -106,6 +120,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     if (ready)
       void store(key + "/draft", {
         cart,
+        tenders,
         party,
         seller,
         discount,
@@ -114,7 +129,19 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
         part,
         second,
       });
-  }, [ready, key, cart, party, seller, discount, inter, method, part, second]);
+  }, [
+    ready,
+    key,
+    cart,
+    tenders,
+    party,
+    seller,
+    discount,
+    inter,
+    method,
+    part,
+    second,
+  ]);
   async function sync() {
     if (ref.current || !navigator.onLine) return;
     ref.current = true;
@@ -164,7 +191,17 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
   const detailed: (Cart[number] & Row)[] = cart.map((l) => ({
     ...variants.find((v) => v.id === l.variant),
     ...l,
+    ...(l.priceOverride !== undefined ? { price: l.priceOverride } : {}),
   }));
+  const customer = s.contacts.find((c) => c.id === party);
+  const customerDiscount = Math.round(
+    (detailed.reduce(
+      (n, l) => n + Math.round(l.price * l.qty) - l.discount,
+      0,
+    ) *
+      (customer?.discount_bps ?? 0)) /
+      10000,
+  );
   let prices: ReturnType<typeof quote> = [],
     error = "";
   try {
@@ -172,10 +209,11 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
       detailed.map((l) => ({
         ...l,
         price: l.price,
+        scale: l.scale,
         rate: l.rate,
         inclusive: !!l.inclusive,
       })),
-      discount,
+      Math.max(discount, customerDiscount),
       s.shop.mode === "Regular",
       inter,
     );
@@ -189,9 +227,13 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
         .toLowerCase()
         .includes(query.toLowerCase()),
     );
-  const groups = [...new Map(matched.map((p) => [p.product, p])).keys()].map(
-    (product) => matched.filter((p) => p.product === product),
-  );
+  const byStyle = new Map<string, Row[]>();
+  for (const p of matched) {
+    const group = byStyle.get(p.product);
+    if (group) group.push(p);
+    else byStyle.set(p.product, [p]);
+  }
+  const groups = [...byStyle.values()];
   const sizeOptions = variants.filter((p) => p.product === sizeProduct);
   const customers = s.contacts.filter(
     (p) =>
@@ -212,18 +254,47 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
       throw Error("Choose a customer for credit");
     if (method === "split" && (part <= 0 || part >= total))
       throw Error("Enter the cash portion of the split");
+    const walletAmount =
+      method === "store credit"
+        ? total
+        : method === "mixed"
+          ? (tenders.wallet ?? 0)
+          : 0;
+    if (walletAmount > (customer?.wallet_balance ?? 0))
+      throw Error("Insufficient store credit");
     const payments =
-      method === "split"
-        ? [
-            { method: "cash", amount: part },
-            ...(second === "credit"
-              ? []
-              : [{ method: second, amount: total - part }]),
-          ]
-        : method === "credit" || !total
+      method === "mixed"
+        ? Object.entries(tenders)
+            .filter(([m, n]) => m !== "wallet" && n > 0)
+            .map(([method, amount]) => ({ method, amount }))
+        : method === "store credit"
           ? []
-          : [{ method, amount: total }];
+          : method === "split"
+            ? [
+                { method: "cash", amount: part },
+                ...(second === "credit"
+                  ? []
+                  : [{ method: second, amount: total - part }]),
+              ]
+            : method === "credit" || !total
+              ? []
+              : [{ method, amount: total }];
+    if (
+      !total &&
+      s.user.role !== "cashier" &&
+      !confirm("Authorise this zero-value sale?")
+    )
+      return;
+    if (
+      method === "mixed" &&
+      (payments.reduce((n, p) => n + p.amount, walletAmount) > total ||
+        (!party &&
+          payments.reduce((n, p) => n + p.amount, walletAmount) !== total))
+    )
+      throw Error("Check payment total and customer for unpaid balance");
     const body = {
+      walletAmount,
+      authorizeZero: !total && s.user.role !== "cashier" ? true : undefined,
       key: crypto.randomUUID(),
       kind: "sale",
       expectedActor: s.user.id,
@@ -242,6 +313,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     disc(0);
     pick("");
     split(0);
+    setTenders({});
     setReceipt(null);
     setShowCheckout(false);
     tell("Saved on this device. An invoice number appears after confirmation.");
@@ -269,7 +341,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
             }}
           />
           <div className="productgrid">
-            {groups.map((group) => {
+            {groups.slice(0, tileLimit).map((group) => {
               const p = group[0];
               const stock = group.reduce((n, v) => n + v.stock, 0);
               return (
@@ -295,6 +367,11 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
               );
             })}
           </div>
+          {groups.length > tileLimit && (
+            <button onClick={() => moreTiles(tileLimit + 48)}>
+              More products
+            </button>
+          )}
           {!matched.length && (
             <p>
               Add a product in Inventory → Products, then enter stock in
@@ -302,160 +379,325 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
             </p>
           )}
         </Panel>
-        <button className="mobile-cart-button" onClick={() => setShowCheckout(true)}>View bill · {cart.length} items · {money(total)}</button>
+        <button
+          className="mobile-cart-button"
+          onClick={() => setShowCheckout(true)}
+        >
+          View bill · {cart.length} items · {money(total)}
+        </button>
         <div className={"pos-checkout" + (showCheckout ? " open" : "")}>
-        <Panel title="Current bill">
-          <button className="mobile-close" onClick={() => setShowCheckout(false)}>Back to products</button>
-          <label>
-            Search customers
-            <input
-              value={customerSearch}
-              onChange={(e) => searchCustomer(e.target.value)}
-              placeholder="Name, phone or email"
-            />
-          </label>
-          <label>
-            Customer
-            <select value={party} onChange={(e) => pick(e.target.value)}>
-              <option value="">Walk-in customer</option>
-              {customers.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button type="button" onClick={() => showNewCustomer(true)}>
-            New customer
-          </button>
-          {party && <p>{s.contacts.find((p) => p.id === party)?.phone}</p>}
-          <label>
-            Salesperson
-            <select
-              value={seller}
-              onChange={(e) => chooseSeller(e.target.value)}
+          <Panel title="Current bill">
+            <button
+              className="mobile-close"
+              onClick={() => setShowCheckout(false)}
             >
-              {(s.salespeople ?? [{ id: s.user.id, name: s.user.name }]).map(
-                (p) => (
-                  <option value={p.id} key={p.id}>
+              Back to products
+            </button>
+            <label>
+              Search customers
+              <input
+                value={customerSearch}
+                onChange={(e) => searchCustomer(e.target.value)}
+                placeholder="Name, phone or email"
+              />
+            </label>
+            <label>
+              Customer
+              <select value={party} onChange={(e) => pick(e.target.value)}>
+                <option value="">Walk-in customer</option>
+                {customers.map((p) => (
+                  <option key={p.id} value={p.id}>
                     {p.name}
                   </option>
-                ),
-              )}
-            </select>
-          </label>
-          {detailed.map((l) => (
-            <div className="cartline" key={l.variant}>
-              <strong>
-                {l.name} · {l.size}
-              </strong>
-              <div className="actions">
-                <button onClick={() => change(l.variant, -1)}>−</button>
-                {l.qty}
-                <button onClick={() => change(l.variant, 1)}>+</button>
-                <label>
-                  Line discount ₹
-                  <input
-                    type="number"
-                    min="0"
-                    value={l.discount / 100}
-                    onChange={(e) =>
-                      setCart((c) =>
-                        c.map((i) =>
-                          i === cart.find((x) => x.variant === l.variant)
-                            ? {
-                                ...i,
-                                discount: Math.round(
-                                  Number(e.target.value) * 100,
-                                ),
-                              }
-                            : i,
-                        ),
-                      )
-                    }
-                  />
-                </label>
-              </div>
-            </div>
-          ))}
-          <label>
-            Bill discount ₹
-            <input
-              type="number"
-              min="0"
-              value={discount / 100}
-              onChange={(e) => disc(Math.round(Number(e.target.value) * 100))}
-            />
-          </label>
-          <div className="actions" aria-label="Quick discount">
-            {[0, 5, 10, 15].map((pct) => (
+                ))}
+              </select>
+            </label>
+            <button type="button" onClick={() => showNewCustomer(true)}>
+              New customer
+            </button>
+            {party && <p>{s.contacts.find((p) => p.id === party)?.phone}</p>}
+            <label>
+              Salesperson
+              <select
+                value={seller}
+                onChange={(e) => chooseSeller(e.target.value)}
+              >
+                {(s.salespeople ?? [{ id: s.user.id, name: s.user.name }]).map(
+                  (p) => (
+                    <option value={p.id} key={p.id}>
+                      {p.name}
+                    </option>
+                  ),
+                )}
+              </select>
+            </label>
+            <div className="actions">
               <button
-                type="button"
-                key={pct}
+                disabled={!cart.length}
                 onClick={() =>
-                  disc(
-                    Math.round(
-                      (detailed.reduce(
-                        (n, l) => n + l.price * l.qty - l.discount,
-                        0,
-                      ) *
-                        pct) /
-                        100,
-                    ),
-                  )
+                  task.run(async () => {
+                    const name = prompt("Name for held bill")?.trim();
+                    if (!name) return;
+                    setHeld(
+                      await queueUpdate(key + "/held", (list) => [
+                        ...list,
+                        {
+                          id: crypto.randomUUID(),
+                          name,
+                          cart,
+                          party,
+                          discount,
+                          method,
+                          part,
+                          second,
+                          inter,
+                          seller,
+                          tenders,
+                        },
+                      ]),
+                    );
+                    setCart([]);
+                    pick("");
+                    disc(0);
+                    split(0);
+                    setTenders({});
+                    pay("cash");
+                  })
                 }
               >
-                {pct}% off
+                Hold bill
               </button>
-            ))}
-          </div>
-          <label>
-            <input
-              type="checkbox"
-              checked={inter}
-              onChange={(e) => interstate(e.target.checked)}
-            />{" "}
-            Interstate supply
-          </label>
-          <label>
-            Payment
-            <select value={method} onChange={(e) => pay(e.target.value)}>
-              {["cash", "UPI", "card", "credit", "split"].map((x) => (
-                <option key={x}>{x}</option>
+              {held.map((h) => (
+                <button
+                  key={h.id}
+                  disabled={!!cart.length}
+                  onClick={() =>
+                    task.run(async () => {
+                      setCart(h.cart);
+                      pick(h.party);
+                      disc(h.discount);
+                      pay(h.method);
+                      split(h.part);
+                      other(h.second);
+                      interstate(h.inter);
+                      chooseSeller(h.seller);
+                      setTenders(h.tenders);
+                      setHeld(
+                        await queueUpdate(key + "/held", (list) =>
+                          list.filter((v) => v.id !== h.id),
+                        ),
+                      );
+                    })
+                  }
+                >
+                  Resume {h.name}
+                </button>
               ))}
-            </select>
-          </label>
-          {method === "split" && (
-            <>
-              <label>
-                Cash portion ₹
-                <input
-                  type="number"
-                  value={part / 100}
-                  onChange={(e) => split(Math.round(+e.target.value * 100))}
-                />
-              </label>
-              <label>
-                Remainder
-                <select value={second} onChange={(e) => other(e.target.value)}>
-                  {["credit", "UPI", "card"].map((v) => (
-                    <option key={v}>{v}</option>
-                  ))}
-                </select>
-              </label>
-            </>
-          )}
-          <div className="total">
-            Total <strong>{money(total)}</strong>
-          </div>
-          <button
-            disabled={!ready || task.busy || !cart.length}
-            onClick={() => task.run(checkout)}
-          >
-            Complete sale
-          </button>
-          <p role="status">{error || task.error || (!receipt && msg)}</p>
-        </Panel>
+            </div>
+            {detailed.map((l) => (
+              <div className="cartline" key={l.variant}>
+                <strong>
+                  {l.name} · {l.size}
+                </strong>
+                <div className="actions">
+                  <button onClick={() => change(l.variant, -1)}>−</button>
+                  {(l.scale ?? 1) > 1 ? (
+                    <input
+                      aria-label={"Quantity " + l.sku}
+                      type="number"
+                      step={1 / l.scale}
+                      min={1 / l.scale}
+                      value={l.qty}
+                      onChange={(e) =>
+                        setCart((c) =>
+                          c.map((i) =>
+                            i.variant === l.variant
+                              ? { ...i, qty: Number(e.target.value) }
+                              : i,
+                          ),
+                        )
+                      }
+                    />
+                  ) : (
+                    l.qty
+                  )}
+                  <button onClick={() => change(l.variant, 1)}>+</button>
+                  <div>
+                    {s.user.role !== "cashier" && (
+                      <span>
+                        Unit price ₹{" "}
+                        <input
+                          aria-label={"Unit price " + l.sku}
+                          type="number"
+                          step=".01"
+                          min="0"
+                          value={l.price / 100}
+                          onChange={(e) =>
+                            setCart((c) =>
+                              c.map((i) =>
+                                i.variant === l.variant
+                                  ? {
+                                      ...i,
+                                      priceOverride: Math.round(
+                                        Number(e.target.value) * 100,
+                                      ),
+                                    }
+                                  : i,
+                              ),
+                            )
+                          }
+                        />
+                      </span>
+                    )}
+                    <label>
+                      Line discount ₹
+                      <input
+                        type="number"
+                        min="0"
+                        value={l.discount / 100}
+                        onChange={(e) =>
+                          setCart((c) =>
+                            c.map((i) =>
+                              i === cart.find((x) => x.variant === l.variant)
+                                ? {
+                                    ...i,
+                                    discount: Math.round(
+                                      Number(e.target.value) * 100,
+                                    ),
+                                  }
+                                : i,
+                            ),
+                          )
+                        }
+                      />
+                    </label>
+                  </div>
+                </div>
+              </div>
+            ))}
+            <label>
+              Bill discount ₹
+              <input
+                type="number"
+                min="0"
+                value={discount / 100}
+                onChange={(e) => disc(Math.round(Number(e.target.value) * 100))}
+              />
+            </label>
+            <div className="actions" aria-label="Quick discount">
+              {[0, 5, 10, 15].map((pct) => (
+                <button
+                  type="button"
+                  key={pct}
+                  onClick={() =>
+                    disc(
+                      Math.round(
+                        (detailed.reduce(
+                          (n, l) => n + l.price * l.qty - l.discount,
+                          0,
+                        ) *
+                          pct) /
+                          100,
+                      ),
+                    )
+                  }
+                >
+                  {pct}% off
+                </button>
+              ))}
+            </div>
+            <label>
+              <input
+                type="checkbox"
+                checked={inter}
+                onChange={(e) => interstate(e.target.checked)}
+              />{" "}
+              Interstate supply
+            </label>
+            <label>
+              Payment
+              <select value={method} onChange={(e) => pay(e.target.value)}>
+                {[
+                  "cash",
+                  "UPI",
+                  "card",
+                  "bank",
+                  "credit",
+                  "store credit",
+                  "split",
+                  "mixed",
+                ].map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
+              </select>
+            </label>
+            {customerDiscount > 0 && (
+              <p>Customer discount {money(customerDiscount)}</p>
+            )}
+            {method === "mixed" && (
+              <>
+                {["cash", "UPI", "card", "bank", "wallet"].map((m) => (
+                  <label key={m}>
+                    {m === "wallet" ? "Store credit" : m} ₹
+                    <input
+                      type="number"
+                      min="0"
+                      step=".01"
+                      value={(tenders[m] ?? 0) / 100}
+                      onChange={(e) =>
+                        setTenders({
+                          ...tenders,
+                          [m]: Math.max(
+                            0,
+                            Math.round(Number(e.target.value) * 100),
+                          ),
+                        })
+                      }
+                    />
+                  </label>
+                ))}
+                <p>
+                  Unpaid balance{" "}
+                  {money(
+                    total - Object.values(tenders).reduce((a, b) => a + b, 0),
+                  )}
+                </p>
+              </>
+            )}
+            {method === "split" && (
+              <>
+                <label>
+                  Cash portion ₹
+                  <input
+                    type="number"
+                    value={part / 100}
+                    onChange={(e) => split(Math.round(+e.target.value * 100))}
+                  />
+                </label>
+                <label>
+                  Remainder
+                  <select
+                    value={second}
+                    onChange={(e) => other(e.target.value)}
+                  >
+                    {["credit", "UPI", "card"].map((v) => (
+                      <option key={v}>{v}</option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            )}
+            <div className="total">
+              Total <strong>{money(total)}</strong>
+            </div>
+            <button
+              disabled={!ready || task.busy || !cart.length}
+              onClick={() => task.run(checkout)}
+            >
+              Complete sale
+            </button>
+            <p role="status">{error || task.error || (!receipt && msg)}</p>
+          </Panel>
         </div>
       </div>
       {sizeProduct && (

@@ -1,3 +1,4 @@
+import { businessDay } from "../shared/business-date";
 import { useEffect, useState } from "react";
 import { api, money, type Row, type State } from "./lib";
 import { Panel, Table } from "./ui";
@@ -38,7 +39,7 @@ export function ProductFlow({ s }: { s: State }) {
     (p) => p.gross,
   );
   const months = Array.from({ length: 6 }, (_, i) => {
-    const d = new Date();
+    const d = new Date(businessDay() + "T00:00:00Z");
     d.setUTCDate(1);
     d.setUTCMonth(d.getUTCMonth() - (5 - i));
     return d.toISOString().slice(0, 7);
@@ -46,11 +47,11 @@ export function ProductFlow({ s }: { s: State }) {
   const monthly = months.map((month) => ({
     month,
     bought: total(
-      moves.filter((m) => m.created.slice(0, 7) === month),
+      moves.filter((m) => businessDay(m.created).slice(0, 7) === month),
       (m) => (m.kind === "receive" ? Math.max(0, m.delta) : 0),
     ),
     sold: total(
-      moves.filter((m) => m.created.slice(0, 7) === month),
+      moves.filter((m) => businessDay(m.created).slice(0, 7) === month),
       (m) =>
         m.kind === "sale"
           ? -m.delta

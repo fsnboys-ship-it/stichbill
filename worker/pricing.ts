@@ -1,3 +1,4 @@
+import { scaledQuantity, proportional } from "../shared/quantity.ts";
 // All money is integer paise. A rate of 500 basis points means 5%.
 export function amount(value: number) {
   if (!Number.isSafeInteger(value) || value < 0 || value > 1_000_000_000)
@@ -7,6 +8,7 @@ export function amount(value: number) {
 export function quote(
   input: {
     qty: number;
+    scale?: number;
     price: number;
     discount: number;
     rate: number;
@@ -17,7 +19,15 @@ export function quote(
   interstate: boolean,
 ) {
   const nets = input.map((l) =>
-    amount(amount(l.qty * l.price) - amount(l.discount)),
+    amount(
+      amount(
+        proportional(
+          l.price,
+          scaledQuantity(l.qty, l.scale ?? 1),
+          l.scale ?? 1,
+        ),
+      ) - amount(l.discount),
+    ),
   );
   const sum = amount(nets.reduce((a, b) => a + b, 0));
   if (amount(billDiscount) > sum) throw new Error("Discount exceeds subtotal");

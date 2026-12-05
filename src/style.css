@@ -394,3 +394,7 @@ nav,
     max-width: 100%;
   }
 }
+@media print {
+ aside,main>header,.section-tabs,button,main>p[role=alert]{display:none!important}
+ .layout{display:block!important} main{width:auto;padding:0} .scroll{overflow:visible} .panel{break-inside:avoid}
+}

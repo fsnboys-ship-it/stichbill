@@ -45,3 +45,74 @@ test("local backup and restore retains ledger and images", async () => {
     await rm(tmp, { recursive: true, force: true });
   }
 });
+
+test("encrypted Wrangler D1 export restores into a separate empty local D1 and rejects a second restore", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "stich-export-")),
+    config = join(dir, "wrangler.json"),
+    archive = join(dir, "backup.sbd1");
+  const { writeFile, readFile } = await import("node:fs/promises");
+  const { randomBytes } = await import("node:crypto");
+  const source = "stich-source-test",
+    dest = "stich-restore-test-local";
+  const env = {
+    ...process.env,
+    XDG_CONFIG_HOME: dir,
+    WRANGLER_SEND_METRICS: "false",
+    STICH_REHEARSAL_LOCAL_CONFIG: config,
+    STICH_BACKUP_KEY: randomBytes(32).toString("base64"),
+  };
+  const cli = resolve("node_modules/wrangler/bin/wrangler.js");
+  const run = (...args) =>
+    execFileSync(process.execPath, args, {
+      env,
+      stdio: "pipe",
+      encoding: "utf8",
+    });
+  const tool = resolve("scripts/hosted-backup.mjs");
+  try {
+    await writeFile(
+      config,
+      JSON.stringify({
+        name: "local-recovery-test",
+        compatibility_date: "2026-10-01",
+        d1_databases: [source, dest].map((name, i) => ({
+          binding: i ? "DEST" : "SOURCE",
+          database_name: name,
+          database_id: crypto.randomUUID(),
+          migrations_dir: resolve("migrations"),
+        })),
+      }),
+    );
+    run(
+      cli,
+      "d1",
+      "migrations",
+      "apply",
+      "SOURCE",
+      "--local",
+      "--config",
+      config,
+    );
+    run(
+      cli,
+      "d1",
+      "execute",
+      "SOURCE",
+      "--local",
+      "--config",
+      config,
+      "--command",
+      "insert into tenants(id,name,expires) values('fixture','Private sample business',1000)",
+    );
+    run(tool, "export", source, archive);
+    assert.ok(
+      !(await readFile(archive)).includes(
+        Buffer.from("Private sample business"),
+      ),
+    );
+    assert.match(run(tool, "rehearse", dest, archive), /Verified restored/);
+    assert.throws(() => run(tool, "rehearse", dest, archive), /must be empty/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

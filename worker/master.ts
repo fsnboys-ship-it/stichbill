@@ -17,7 +17,12 @@ import {
   cash,
   fail,
 } from "./core";
-export async function state(e: Env, u: User, requested: string | null) {
+export async function state(
+  e: Env,
+  u: User,
+  requested: string | null,
+  view = "",
+) {
   const branches = await rows(
     e,
     "select b.*,s.name shopName from branches b join shops s on b.shop=s.id and b.t=s.t where b.t=? and (?='owner' or exists(select 1 from access a where a.t=b.t and a.branch=b.id and a.user=?)) order by s.name,b.name",
@@ -29,7 +34,14 @@ export async function state(e: Env, u: User, requested: string | null) {
   if (!b) fail("Ask the owner to assign a branch", 403);
   const shop = await branch(e, u, b),
     owner = u.role === "owner",
-    lead = u.role !== "cashier";
+    lead = ["manager", "owner"].includes(u.role);
+  const needs = (...screens: string[]) =>
+    !view || screens.includes(view.split("/")[0]);
+  const billing = view.startsWith("Billing/") ? view.slice(7) : "New bill";
+  const needsDocs =
+    needs("Dashboard", "Reports", "Purchase entry ", "Customers", "Settings") ||
+    (needs("Billing") &&
+      ["Sales returns", "Payment register"].includes(billing));
   const [
     products,
     contacts,
@@ -43,93 +55,138 @@ export async function state(e: Env, u: User, requested: string | null) {
     payments,
     salespeople,
   ] = await Promise.all([
-    rows(
-      e,
-      "select v.*,p.name,p.category,p.department,p.brand,p.hsn,p.image,coalesce(s.qty,0) stock from variants v join products p on v.t=p.t and v.product=p.id left join stock s on s.t=v.t and s.variant=v.id and s.branch=? where v.t=? order by p.name,v.sku",
-      b,
-      u.t,
-    ),
-    rows(
-      e,
-      "select c.*,coalesce(sum(d.credit),0) balance,count(case when d.kind='sale' then 1 end) visits,max(case when d.kind='sale' then d.created end) lastSale, coalesce(sum(case when d.kind in ('sale','cancel','return') then d.total else 0 end),0) spend from contacts c left join docs d on d.t=c.t and d.party=c.id and d.branch=? where c.t=? and (? or c.kind='customer') group by c.id order by c.name",
-      b,
-      u.t,
-      lead ? 1 : 0,
-    ),
-    rows(
-      e,
-      "select id,number,branch,kind,party,original,created,total,base,cgst,sgst,igst,credit from docs where t=? and branch=? and (? or kind in ('sale','return','cancel','customer-payment')) order by seq desc",
-      u.t,
-      b,
-      lead ? 1 : 0,
-    ),
-    owner
+    (needs("Dashboard", "Inventory", "Reports", "Purchase entry ", "Billing") ||
+      u.role === "staff") &&
+    view !== "Inventory/Products"
       ? rows(
           e,
-          "select id,name,email,role,active,(select group_concat(branch) from access where t=u.t and user=u.id) branches,coalesce((select amount from staff_salary where t=u.t and user=u.id),0) salary from users u where t=?",
+          "select v.*,coalesce(vs.active,1) active,p.name,p.category,p.department,p.brand,p.hsn,p.image,coalesce(pd.description,'') description,coalesce(pd.unit,'piece') unit,coalesce(pd.scale,1) scale,coalesce(pd.active,1) style_active,coalesce(sv.value,0) stock_value,1.0*coalesce(s.qty,0)/coalesce(pd.scale,1) stock from variants v left join variant_status vs on vs.t=v.t and vs.variant=v.id join products p on v.t=p.t and v.product=p.id left join stock s on s.t=v.t and s.variant=v.id and s.branch=? left join stock_values sv on sv.t=s.t and sv.branch=s.branch and sv.variant=s.variant left join product_details pd on pd.t=p.t and pd.product=p.id where v.t=? order by p.name,v.sku",
+          b,
           u.t,
         )
       : [],
-    owner
+    needs(
+      "Dashboard",
+      "Customers",
+      "Reports",
+      "Purchase entry ",
+      "Billing",
+      "Settings",
+    )
+      ? rows(
+          e,
+          "select c.*,ct.credit_limit,coalesce(ct.discount_bps,0) discount_bps,coalesce((select sum(delta) from wallet w where w.t=c.t and w.party=c.id and w.branch=?),0) wallet_balance,coalesce(sum(d.credit),0) balance,count(case when d.kind='sale' then 1 end) visits,max(case when d.kind='sale' then d.created end) lastSale, coalesce(sum(case when d.kind in ('sale','cancel','return') then d.total else 0 end),0) spend from contacts c left join customer_terms ct on ct.t=c.t and ct.party=c.id left join docs d on d.t=c.t and d.party=c.id and d.branch=? where c.t=? and (? or c.kind='customer') group by c.id order by c.name",
+          b,
+          b,
+          u.t,
+          lead ? 1 : 0,
+        )
+      : [],
+    needsDocs
+      ? rows(
+          e,
+          "select id,number,branch,kind,party,original,created,total,base,cgst,sgst,igst,credit,(select u.name from users u where u.t=docs.t and u.id=docs.actor) cashier,coalesce((select -delta from wallet w where w.t=docs.t and w.doc=docs.id),0) wallet_tender from docs where t=? and branch=? and (? or kind in ('sale','return','cancel','customer-payment','customer-payment-reversal')) " +
+            (view.startsWith("Dashboard")
+              ? " and created>=datetime('now','-8 days')"
+              : "") +
+            " order by seq desc",
+          u.t,
+          b,
+          lead ? 1 : 0,
+        )
+      : [],
+    owner && needs("Payroll", "Settings")
+      ? rows(
+          e,
+          "select id,name,email,case when exists(select 1 from general_staff g where g.t=u.t and g.user=u.id) then 'staff' else role end role,active,(select group_concat(branch) from access where t=u.t and user=u.id) branches,coalesce((select amount from staff_salary where t=u.t and user=u.id),0) salary from users u where t=?",
+          u.t,
+        )
+      : [],
+    owner && needs("Settings")
       ? rows(
           e,
           "select a.*,u.name from audit a left join users u on u.id=a.user where a.t=? order by a.id desc limit 250",
           u.t,
         )
       : [],
-    owner
+    owner && needs("Settings")
       ? rows(
           e,
           "select id,party,purpose,state,attempt,detail from messages where t=? order by rowid desc limit 250",
           u.t,
         )
       : [],
-    owner
-      ? rows(e, "select * from campaigns where t=? order by created desc", u.t)
+    owner && needs("Settings")
+      ? rows(
+          e,
+          "select c.*,(select count(*) from messages m where m.t=c.t and m.campaign=c.id) audience,(select count(*) from messages m where m.t=c.t and m.campaign=c.id and m.state in ('delivered','read')) delivered,(select count(*) from messages m where m.t=c.t and m.campaign=c.id and m.state='read') reads from campaigns c where c.t=? order by created desc",
+          u.t,
+        )
       : [],
     one(
       e,
       "select a.*,p.shops,p.branches,p.staff,p.marketing from tenants a join plans p on p.id=a.plan where a.id=?",
       u.t,
     ),
-    lead
+    lead && needs("Inventory")
       ? rows(
           e,
-          "select m.*,d.number,d.kind,d.created,v.sku from movements m join docs d on d.id=m.doc and d.t=m.t join variants v on v.id=m.variant and v.t=m.t where m.t=? and m.branch=? order by d.seq desc",
+          "select m.t,m.doc,m.branch,m.variant,1.0*m.delta/coalesce(pd.scale,1) delta,d.number,d.kind,d.created,v.sku from movements m join docs d on d.id=m.doc and d.t=m.t join variants v on v.id=m.variant and v.t=m.t left join product_details pd on pd.t=v.t and pd.product=v.product where m.t=? and m.branch=? order by d.seq desc",
           u.t,
           b,
         )
       : [],
-    rows(
-      e,
-      "select p.method,p.amount,d.kind,d.created,d.id from payments p join docs d on d.id=p.doc and d.t=p.t where p.t=? and d.branch=? and (? or d.kind in ('sale','return','cancel','customer-payment'))",
-      u.t,
-      b,
-      lead ? 1 : 0,
-    ),
-    rows(
-      e,
-      "select u.id,u.name from users u where u.t=? and u.active=1 and (u.role='owner' or exists(select 1 from access a where a.t=u.t and a.user=u.id and a.branch=?)) order by u.name",
-      u.t,
-      b,
-    ),
+    needs("Reports") ||
+    (needs("Billing") && billing === "Payment register") ||
+    !view
+      ? rows(
+          e,
+          "select p.method,p.amount,d.kind,d.created,d.id from payments p join docs d on d.id=p.doc and d.t=p.t where p.t=? and d.branch=? and (? or d.kind in ('sale','return','cancel','customer-payment','customer-payment-reversal'))",
+          u.t,
+          b,
+          lead ? 1 : 0,
+        )
+      : [],
+    needs("Billing")
+      ? rows(
+          e,
+          "select u.id,u.name from users u where u.t=? and u.active=1 and (u.role='owner' or exists(select 1 from access a where a.t=u.t and a.user=u.id and a.branch=?)) order by u.name",
+          u.t,
+          b,
+        )
+      : [],
   ]);
   return {
     user: u,
     branches,
     branch: b,
     shop,
-    products,
-    contacts,
-    docs,
+    products: lead
+      ? products
+      : products.map(({ cost, stock_value, ...p }) => p),
+    contacts:
+      u.role === "staff"
+        ? []
+        : lead
+          ? contacts
+          : contacts.map((c) => ({
+              id: c.id,
+              kind: c.kind,
+              name: c.name,
+              phone: c.phone,
+              balance: c.balance,
+              discount_bps: c.discount_bps,
+              wallet_balance: c.wallet_balance,
+            })),
+    docs: u.role === "staff" ? [] : docs,
     staff,
     history,
     messages,
     campaigns,
     tenant,
     movements,
-    payments,
-    salespeople,
+    payments: u.role === "staff" ? [] : payments,
+    salespeople: u.role === "staff" ? [] : salespeople,
   };
 }
 export async function master(e: Env, u: User, kind: string, body: any) {
@@ -156,10 +213,26 @@ export async function master(e: Env, u: User, kind: string, body: any) {
         groupname: optional,
         birthday: z.union([z.iso.date(), z.literal("")]).default(""),
         anniversary: z.union([z.iso.date(), z.literal("")]).default(""),
+        discount_bps: z.number().int().min(0).max(10000).optional(),
+        credit_limit: cash.nullable().optional(),
         consent: z.boolean().default(false),
         id: z.uuid().optional(),
       })
       .parse(body);
+    if (d.id && u.role === "cashier") {
+      if (d.kind !== "customer") fail("Access denied", 403);
+      const result = await sql(
+        e,
+        "update contacts set name=?,phone=? where t=? and id=? and kind='customer'",
+        d.name,
+        d.phone,
+        t,
+        d.id,
+      ).run();
+      if (!result.meta.changes) fail("Customer unavailable", 404);
+      await audit(e, u, "edited customer contact", d.id).run();
+      return { id: d.id };
+    }
     if (d.kind === "supplier") permit(u, "manager", "owner");
     entity = d.id ?? fresh;
     if (
@@ -192,11 +265,27 @@ export async function master(e: Env, u: User, kind: string, body: any) {
         d.email,
       ),
     ];
+    if (
+      d.kind === "customer" &&
+      (d.credit_limit !== undefined || d.discount_bps !== undefined)
+    ) {
+      permit(u, "owner", "manager");
+      ops.push(
+        sql(
+          e,
+          "insert into customer_terms values(?,?,?,?) on conflict(t,party) do update set discount_bps=excluded.discount_bps,credit_limit=excluded.credit_limit",
+          t,
+          entity,
+          d.discount_bps ?? 0,
+          d.credit_limit ?? null,
+        ),
+      );
+    }
   } else if (kind === "product") {
     permit(u, "owner", "manager");
     const v = z.object({
       sku: label,
-      barcode: optional,
+      barcode: optional.nullable(),
       size: label,
       colour: label,
       mrp: cash,
@@ -214,9 +303,19 @@ export async function master(e: Env, u: User, kind: string, body: any) {
         brand: optional,
         hsn: optional,
         image: optional,
+        description: optional,
+        unit: label.default("piece"),
+        scale: z
+          .union([z.literal(1), z.literal(10), z.literal(100), z.literal(1000)])
+          .default(1),
         variants: z.array(v).min(1).max(100),
       })
       .parse(body);
+    if (
+      ["piece", "pieces", "set", "sets"].includes(d.unit.toLowerCase()) &&
+      d.scale !== 1
+    )
+      fail("Pieces and sets require whole quantities");
     ops = [
       sql(
         e,
@@ -230,10 +329,19 @@ export async function master(e: Env, u: User, kind: string, body: any) {
         d.hsn,
         d.image,
       ),
+      sql(
+        e,
+        "insert into product_details(t,product,description,unit,scale) values(?,?,?,?,?)",
+        t,
+        fresh,
+        d.description,
+        d.unit,
+        d.scale,
+      ),
       ...d.variants.map((x) =>
         sql(
           e,
-          "insert into variants values(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+          "insert into variants(t,id,product,sku,barcode,size,colour,mrp,cost,price,rate,inclusive,low) values(?,?,?,?,?,?,?,?,?,?,?,?,?)",
           t,
           id(),
           fresh,
@@ -261,7 +369,7 @@ export async function master(e: Env, u: User, kind: string, body: any) {
         category: label,
         hsn: optional,
         sku: label,
-        barcode: optional,
+        barcode: optional.nullable(),
         size: label,
         colour: label,
         price: cash,
@@ -270,6 +378,12 @@ export async function master(e: Env, u: User, kind: string, body: any) {
         rate: cash.max(10000),
         inclusive: z.boolean(),
         low: cash,
+        description: optional,
+        image: z.union([z.uuid(), z.literal("")]).optional(),
+        active: z.union([z.boolean(), z.literal(0), z.literal(1)]).optional(),
+        style_active: z
+          .union([z.boolean(), z.literal(0), z.literal(1)])
+          .optional(),
       })
       .parse(body);
     const v = await one(
@@ -283,12 +397,30 @@ export async function master(e: Env, u: User, kind: string, body: any) {
     ops = [
       sql(
         e,
-        "update products set name=?,department=?,brand=?,category=?,hsn=? where t=? and id=?",
+        "insert into product_details(t,product,description,active) values(?,?,?,?) on conflict(t,product) do update set description=excluded.description,active=coalesce(?,product_details.active)",
+        t,
+        v.product,
+        d.description,
+        +(d.style_active ?? true),
+        d.style_active === undefined ? null : +d.style_active,
+      ),
+      sql(
+        e,
+        "insert into variant_status(t,variant,active) values(?,?,?) on conflict(t,variant) do update set active=coalesce(?,variant_status.active)",
+        t,
+        d.id,
+        +(d.active ?? true),
+        d.active === undefined ? null : +d.active,
+      ),
+      sql(
+        e,
+        "update products set name=?,department=?,brand=?,category=?,hsn=?,image=coalesce(?,image) where t=? and id=?",
         d.name,
         d.department,
         d.brand,
         d.category,
         d.hsn,
+        d.image ?? null,
         t,
         v.product,
       ),
@@ -385,7 +517,7 @@ export async function master(e: Env, u: User, kind: string, body: any) {
         id: z.uuid().optional(),
         name: label,
         email,
-        role: z.enum(["manager", "cashier"]),
+        role: z.enum(["manager", "cashier", "staff"]),
         password: pass.optional(),
         active: z.boolean().default(true),
         branches: z.array(z.uuid()).min(1).max(100),
@@ -408,7 +540,7 @@ export async function master(e: Env, u: User, kind: string, body: any) {
           "update users set name=?,email=?,role=?,active=? where t=? and id=?",
           d.name,
           d.email,
-          d.role,
+          d.role === "staff" ? "cashier" : d.role,
           +d.active,
           t,
           entity,
@@ -427,7 +559,7 @@ export async function master(e: Env, u: User, kind: string, body: any) {
           t,
           d.email,
           d.name,
-          d.role,
+          d.role === "staff" ? "cashier" : d.role,
           salt,
           await password(d.password, salt),
           +d.active,
@@ -435,11 +567,54 @@ export async function master(e: Env, u: User, kind: string, body: any) {
       );
     }
     ops.push(
+      sql(e, "delete from general_staff where t=? and user=?", t, entity),
+    );
+    if (d.role === "staff")
+      ops.push(sql(e, "insert into general_staff values(?,?)", t, entity));
+    ops.push(
       ...d.branches.map((b) =>
         sql(e, "insert into access values(?,?,?)", t, entity, b),
       ),
     );
   } else fail("Unknown operation", 404);
+  if (["shop", "staff", "variant", "contact"].includes(kind)) {
+    const projections: Record<string, string> = {
+      shop: "select name,state,mode,gstin,prefix from shops",
+      staff: "select name,email,role,active from users",
+      variant:
+        "select sku,price,cost,coalesce((select active from variant_status where t=variants.t and variant=variants.id),1) active from variants",
+      contact: "select name,groupname,consent from contacts",
+    };
+    const before = await one(
+      e,
+      projections[kind] + " where t=? and id=?",
+      t,
+      entity,
+    );
+    const fields: Record<string, string[]> = {
+      shop: ["name", "state", "mode", "gstin", "prefix"],
+      staff: ["name", "email", "role", "active", "branches"],
+      variant: ["sku", "price", "cost", "active", "style_active"],
+      contact: ["name", "groupname", "consent", "credit_limit", "discount_bps"],
+    };
+    const after = Object.fromEntries(
+      fields[kind]
+        .filter((k) => body[k] !== undefined)
+        .map((k) => [k, body[k]]),
+    );
+    ops.push(
+      sql(
+        e,
+        "insert into change_history(t,actor,entity,action,before_json,after_json) values(?,?,?,?,?,?)",
+        t,
+        u.id,
+        entity,
+        kind,
+        JSON.stringify(before ?? {}),
+        JSON.stringify(after),
+      ),
+    );
+  }
   await e.DB.batch([...ops, audit(e, u, kind, entity)]);
   return { id: entity };
 }

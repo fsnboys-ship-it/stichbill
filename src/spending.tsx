@@ -1,3 +1,4 @@
+import { businessDay } from "../shared/business-date";
 import { useEffect, useState } from "react";
 import { api, csv, money, type Row, type State, useTask } from "./lib";
 import { Form, Panel, Table, field, num, select } from "./ui";
@@ -12,21 +13,62 @@ export function Spending({
   reload?: () => Promise<void>;
 }) {
   const [items, setItems] = useState<Row[]>([]),
+    [page, turn] = useState(0),
+    [summary, changeSummary] = useState<Row>({
+      more: false,
+      breakdown: [],
+      categories: [],
+      monthly: 0,
+    }),
+    [edit, editing] = useState<Row | null>(null),
+    [filter, filterBy] = useState(""),
+    [from, start] = useState(""),
+    [to, end] = useState(""),
     [version, update] = useState(0),
-    [month, chooseMonth] = useState(
-      new Date(Date.now() + 19800000).toISOString().slice(0, 7),
-    ),
+    [month, chooseMonth] = useState(businessDay().slice(0, 7)),
     [salaryStaff, chooseSalaryStaff] = useState(s.staff[0]?.id ?? ""),
     task = useTask();
   const isPayroll = kind === "payroll";
+  const search = new URLSearchParams({
+    branch: s.branch,
+    kind,
+    from,
+    to,
+    category: filter,
+    period: isPayroll ? month : "",
+  });
+  const pageUrl = "spending-page?" + search;
+  useEffect(() => turn(0), [pageUrl]);
   useEffect(() => {
+    let active = true;
     void task.run(async () => {
-      setItems(await api("outgoings?branch=" + s.branch + "&kind=" + kind));
+      const data = await api(pageUrl + "&offset=" + page * 50);
+      if (active) {
+        setItems(data.items);
+        changeSummary(data);
+      }
     });
-  }, [s.branch, kind, version]);
-  const today = new Date(Date.now() + 19800000).toISOString().slice(0, 10);
-  const active = items.filter((x) => !x.voided);
-  const shown = isPayroll ? items.filter((x) => x.period === month) : items;
+    return () => {
+      active = false;
+    };
+  }, [pageUrl, page, version]);
+  const today = businessDay(),
+    shown = items;
+  const baseCategories = [
+    "Rent",
+    "Electricity",
+    "Water",
+    "Internet and telephone",
+    "Transport",
+    "Packing materials",
+    "Maintenance and repairs",
+    "Cleaning",
+    "Marketing",
+    "Supplies",
+    "Repairs",
+    "Other",
+  ];
+  const categories = [...new Set([...baseCategories, ...summary.categories])];
   return (
     <>
       {isPayroll && (
@@ -73,13 +115,7 @@ export function Spending({
           <small>
             {isPayroll ? "Salary paid this month" : "Expenses this month"}
           </small>
-          <strong>
-            {money(
-              active
-                .filter((x) => x.paid_on.slice(0, 7) === today.slice(0, 7))
-                .reduce((n, x) => n + x.amount, 0),
-            )}
-          </strong>
+          <strong>{money(summary.monthly)}</strong>
         </div>
       </div>
       <Panel title={isPayroll ? "Record salary payment" : "Record an expense"}>
@@ -89,7 +125,7 @@ export function Spending({
             : "Enter a shop cost such as rent, electricity or transport."}
         </p>
         <Form
-          key={kind + version}
+          key={kind + version + (edit?.id ?? "")}
           fields={[
             ...(isPayroll
               ? [
@@ -108,14 +144,8 @@ export function Spending({
                   },
                 ]
               : [
-                  select("category", "Type of expense", [
-                    "Rent",
-                    "Electricity",
-                    "Transport",
-                    "Supplies",
-                    "Repairs",
-                    "Other",
-                  ]),
+                  select("category", "Type of expense", categories),
+                  field("custom", "New category (optional)", true),
                 ]),
             num("amount", "Amount paid ₹"),
             select("method", "Paid by", ["cash", "UPI", "card", "bank"]),
@@ -126,22 +156,132 @@ export function Spending({
               value: today,
             },
             field("note", "Note", true),
-          ]}
-          action={isPayroll ? "Save salary payment" : "Save expense"}
+            ...(isPayroll
+              ? [
+                  field(
+                    "additional_reason",
+                    "Reason for additional salary payment (if applicable)",
+                    true,
+                  ),
+                ]
+              : []),
+          ].map((f) =>
+            edit
+              ? {
+                  ...f,
+                  value:
+                    f.name === "amount"
+                      ? edit.amount / 100
+                      : (edit[f.name] ?? ("value" in f ? f.value : "")),
+                }
+              : f,
+          )}
+          action={
+            edit
+              ? "Save correction"
+              : isPayroll
+                ? "Save salary payment"
+                : "Save expense"
+          }
           submit={async (d) => {
-            await api("outgoings", {
+            const slot = ["spending", s.user.t, s.user.id, s.branch, kind].join(
+              "/",
+            );
+            const key = sessionStorage.getItem(slot) ?? crypto.randomUUID();
+            sessionStorage.setItem(slot, key);
+            await api(edit ? "outgoings/" + edit.id + "/edit" : "outgoings", {
+              key,
+              revision: edit?.revision,
               ...d,
               kind,
               branch: s.branch,
-              category: isPayroll ? "Salary" : d.category,
+              category: isPayroll ? "Salary" : d.custom?.trim() || d.category,
               amount: Math.round(d.amount * 100),
             });
+            sessionStorage.removeItem(slot);
+            editing(null);
             update((n) => n + 1);
           }}
         />
       </Panel>
       <Panel title={isPayroll ? "Salary payments" : "Expense history"}>
         <p role="alert">{task.error}</p>
+        {!isPayroll && (
+          <>
+            <label>
+              From
+              <input
+                type="date"
+                value={from}
+                onChange={(e) => start(e.target.value)}
+              />
+            </label>
+            <label>
+              Through
+              <input
+                type="date"
+                value={to}
+                onChange={(e) => end(e.target.value)}
+              />
+            </label>
+            <label>
+              Category
+              <select value={filter} onChange={(e) => filterBy(e.target.value)}>
+                <option value="">All categories</option>
+                {categories.map((c) => (
+                  <option key={c}>{c}</option>
+                ))}
+              </select>
+            </label>
+            <button
+              onClick={() => {
+                start(today);
+                end(today);
+              }}
+            >
+              Today
+            </button>
+            <button
+              onClick={() => {
+                start(
+                  new Date(Date.parse(today + "T00:00:00Z") - 6 * 86400000)
+                    .toISOString()
+                    .slice(0, 10),
+                );
+                end(today);
+              }}
+            >
+              Last 7 days
+            </button>
+            <button
+              onClick={() => {
+                start(today.slice(0, 7) + "-01");
+                end(today);
+              }}
+            >
+              This month
+            </button>
+            <p>
+              Filtered expenses{" "}
+              {money(
+                summary.breakdown.reduce(
+                  (n: number, x: Row) => n + x.amount,
+                  0,
+                ),
+              )}
+            </p>
+            <Table
+              headers={["Category", "Amount"]}
+              rows={summary.breakdown.map((r: Row) => [
+                r.category,
+                money(r.amount),
+              ])}
+            />
+          </>
+        )}
+        {edit && (
+          <button onClick={() => editing(null)}>Cancel correction</button>
+        )}
         {isPayroll && (
           <label>
             Salary month{" "}
@@ -154,9 +294,25 @@ export function Spending({
         )}
         <button
           disabled={!shown.length}
-          onClick={() => csv(isPayroll ? "payroll" : "expenses", shown)}
+          onClick={() =>
+            task.run(async () => {
+              const data: Row[] = [];
+              for (let i = 0; ; i += 50) {
+                const chunk = await api(pageUrl + "&offset=" + i);
+                data.push(...chunk.items);
+                if (!chunk.more) break;
+              }
+              csv(kind, data);
+            })
+          }
         >
           Download CSV
+        </button>
+        <button disabled={!page} onClick={() => turn(page - 1)}>
+          Previous page
+        </button>
+        <button disabled={!summary.more} onClick={() => turn(page + 1)}>
+          Next page
         </button>
         <Table
           headers={
@@ -171,7 +327,48 @@ export function Spending({
             money(x.amount),
             x.method,
             x.note,
-            x.voided ? (
+            !isPayroll && !x.voided ? (
+              <div>
+                <button onClick={() => editing(x)}>Edit expense</button>{" "}
+                {x.has_receipt ? (
+                  <a href={"/api/outgoings/" + x.id + "/receipt"}>
+                    Download receipt
+                  </a>
+                ) : (
+                  <label>
+                    Attach receipt
+                    <input
+                      type="file"
+                      accept=".pdf,.png,.jpg,.jpeg"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file)
+                          void task.run(async () => {
+                            const r = await fetch(
+                              "/api/outgoings/" + x.id + "/receipt",
+                              { method: "POST", body: file },
+                            );
+                            if (!r.ok)
+                              throw Error(((await r.json()) as Row).error);
+                            update((n) => n + 1);
+                          });
+                      }}
+                    />
+                  </label>
+                )}{" "}
+                <button
+                  onClick={() => {
+                    if (confirm("Void this expense?"))
+                      void task.run(async () => {
+                        await api("outgoings/" + x.id + "/void", {});
+                        update((n) => n + 1);
+                      });
+                  }}
+                >
+                  Void
+                </button>
+              </div>
+            ) : x.voided ? (
               "Voided"
             ) : (
               <button

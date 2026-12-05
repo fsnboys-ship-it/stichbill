@@ -1,3 +1,5 @@
+import { usePage } from "./paging";
+import { businessDay } from "../shared/business-date";
 import { useState } from "react";
 import { api, money, type Row, type State, useTask } from "./lib";
 import { Panel, Table } from "./ui";
@@ -7,35 +9,14 @@ export function PurchaseHistory({ s }: { s: State }) {
     [status, filter] = useState("all"),
     [detail, show] = useState<Row | null>(null),
     task = useTask();
-  const docs = s.docs.filter((d) =>
-    ["order", "receive", "purchase-return"].includes(d.kind),
+  const results = usePage(
+    "purchases",
+    s.branch,
+    query,
+    "&status=" + encodeURIComponent(status),
+    s,
   );
-  const statusFor = (d: Row) => {
-    if (d.kind === "purchase-return") return "Returned to supplier";
-    if (d.kind === "order") {
-      const receipts = docs.filter(
-        (x) => x.kind === "receive" && x.original === d.id,
-      );
-      if (!receipts.length) return "Awaiting delivery";
-      return receipts.reduce((n, x) => n + x.total, 0) >= d.total
-        ? "Received"
-        : "Partially received";
-    }
-    const returned = docs.filter(
-      (x) => x.kind === "purchase-return" && x.original === d.id,
-    );
-    if (!returned.length) return "Received";
-    return -returned.reduce((n, x) => n + x.total, 0) >= d.total
-      ? "Returned"
-      : "Partial return";
-  };
-  const shown = docs.filter((d) => {
-    const supplier = s.contacts.find((c) => c.id === d.party)?.name ?? "";
-    return (
-      (status === "all" || statusFor(d) === status) &&
-      [d.number, supplier].join(" ").toLowerCase().includes(query.toLowerCase())
-    );
-  });
+  const shown = results.items;
   return (
     <Panel title="Purchase history">
       <div className="actions">
@@ -70,30 +51,33 @@ export function PurchaseHistory({ s }: { s: State }) {
         headers={["Number", "Date", "Supplier", "Type", "Status", "Amount", ""]}
         rows={shown.map((d) => [
           d.number,
-          d.created.slice(0, 10),
+          businessDay(d.created),
           s.contacts.find((c) => c.id === d.party)?.name ?? "",
           d.kind === "order"
             ? "Order"
             : d.kind === "receive"
               ? "Stock received"
               : "Return",
-          statusFor(d),
+          d.status,
           money(d.total),
           <button
             key={d.id}
             onClick={() =>
-              void task.run(async () => show(await api("invoice/" + d.id)))
+              void task.run(async () =>
+                show({ ...(await api("invoice/" + d.id)), status: d.status }),
+              )
             }
           >
             Details
           </button>,
         ])}
       />
+      {results.controls}
       <p role="alert">{task.error}</p>
       {detail && (
-        <Panel title={detail.number + " · " + statusFor(detail)}>
+        <Panel title={detail.number + " · " + detail.status}>
           <p>
-            {detail.created.slice(0, 10)} · {money(detail.total)}
+            {businessDay(detail.created)} · {money(detail.total)}
           </p>
           <Table
             headers={[

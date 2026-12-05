@@ -1,0 +1,13 @@
+CREATE TABLE customer_terms(t TEXT NOT NULL,party TEXT NOT NULL,discount_bps INTEGER NOT NULL DEFAULT 0,credit_limit INTEGER,PRIMARY KEY(t,party),FOREIGN KEY(t,party) REFERENCES contacts(t,id));
+CREATE TABLE wallet(t TEXT NOT NULL,branch TEXT NOT NULL,party TEXT NOT NULL,doc TEXT NOT NULL,delta INTEGER NOT NULL,PRIMARY KEY(t,doc),FOREIGN KEY(t,doc) REFERENCES docs(t,id),FOREIGN KEY(t,branch) REFERENCES branches(t,id),FOREIGN KEY(t,party) REFERENCES contacts(t,id));
+CREATE INDEX wallet_party ON wallet(t,branch,party);
+CREATE TABLE till_closes(t TEXT NOT NULL,branch TEXT NOT NULL,day TEXT NOT NULL,actor TEXT NOT NULL,opening INTEGER NOT NULL,expected INTEGER NOT NULL,counted INTEGER NOT NULL,breakdown TEXT NOT NULL,PRIMARY KEY(t,branch,day),FOREIGN KEY(t,branch) REFERENCES branches(t,id),FOREIGN KEY(t,actor) REFERENCES users(t,id));
+CREATE UNIQUE INDEX one_payment_reversal ON docs(t,original) WHERE kind IN ('customer-payment-reversal','supplier-payment-reversal');
+ALTER TABLE campaigns ADD COLUMN audience_group TEXT NOT NULL DEFAULT '';
+ALTER TABLE campaigns ADD COLUMN occasion TEXT NOT NULL DEFAULT 'general';
+CREATE INDEX docs_original ON docs(t,original);
+CREATE INDEX docs_sequence ON docs(t,seq);
+CREATE INDEX contact_name ON contacts(t,kind,name,id);
+CREATE INDEX product_name ON products(t,name,id);
+CREATE TABLE change_history(t TEXT NOT NULL,actor TEXT NOT NULL,entity TEXT NOT NULL,action TEXT NOT NULL,before_json TEXT NOT NULL,after_json TEXT NOT NULL,at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,FOREIGN KEY(t,actor) REFERENCES users(t,id));
+CREATE INDEX audit_tenant_time ON audit(t,id);

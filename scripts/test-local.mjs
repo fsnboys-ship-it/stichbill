@@ -70,6 +70,7 @@ try {
   await run("--test", [
     "tests/browser.test.mjs",
     "tests/retail.test.mjs",
+    "tests/readiness.test.mjs",
     "tests/extra.test.mjs",
     "tests/recovery.test.mjs",
   ]);

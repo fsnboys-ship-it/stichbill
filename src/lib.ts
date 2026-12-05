@@ -127,3 +127,20 @@ export async function queueUpdate(
     tx.onerror = () => bad(tx.error);
   });
 }
+
+export async function deviceKeys(prefix: string) {
+  const database = await db;
+  return new Promise<string[]>((ok, bad) => {
+    const req = database
+      .transaction("retail")
+      .objectStore("retail")
+      .getAllKeys();
+    req.onsuccess = () =>
+      ok(req.result.map(String).filter((k) => k.startsWith(prefix)));
+    req.onerror = () => bad(req.error);
+  });
+}
+export async function clearDeviceUser(prefix: string) {
+  const keys = await deviceKeys(prefix);
+  for (const key of keys) await store(key, null);
+}

@@ -1,3 +1,4 @@
+import { businessDay } from "../shared/business-date";
 import { useEffect, useState } from "react";
 import { api, money, type Row, type State, useTask } from "./lib";
 import { Panel, Table } from "./ui";
@@ -11,6 +12,9 @@ export function PurchaseEntry({
   reload: () => Promise<void>;
 }) {
   const [drafts, setDrafts] = useState<Row[]>([]),
+    [interstate, setInterstate] = useState(false),
+    [reference, setReference] = useState(""),
+    [revision, setRevision] = useState(1),
     [record, setRecord] = useState(""),
     [supplier, setSupplier] = useState(""),
     [variant, setVariant] = useState(""),
@@ -20,7 +24,13 @@ export function PurchaseEntry({
     [lines, setLines] = useState<Line[]>([]),
     [savedSnapshot, setSavedSnapshot] = useState(""),
     task = useTask();
-  const snapshot = JSON.stringify({ supplier, note, lines });
+  const snapshot = JSON.stringify({
+    supplier,
+    reference,
+    interstate,
+    note,
+    lines,
+  });
   const dirty = snapshot !== savedSnapshot;
   async function load() {
     setDrafts(await api("purchase-drafts?branch=" + s.branch));
@@ -34,6 +44,9 @@ export function PurchaseEntry({
   };
   const clear = () => {
     setRecord("");
+    setReference("");
+    setInterstate(false);
+    setRevision(1);
     setSupplier("");
     setVariant("");
     setQty(1);
@@ -44,11 +57,20 @@ export function PurchaseEntry({
   };
   const edit = (d: Row) => {
     setRecord(d.id);
+    setReference(d.reference);
+    setInterstate(!!d.interstate);
+    setRevision(d.revision);
     setSupplier(d.supplier);
     setLines(d.lines);
     setNote(d.note);
     setSavedSnapshot(
-      JSON.stringify({ supplier: d.supplier, note: d.note, lines: d.lines }),
+      JSON.stringify({
+        supplier: d.supplier,
+        reference: d.reference,
+        interstate: !!d.interstate,
+        note: d.note,
+        lines: d.lines,
+      }),
     );
   };
   const save = async () => {
@@ -56,10 +78,14 @@ export function PurchaseEntry({
       id: record || undefined,
       branch: s.branch,
       supplier,
+      revision,
+      reference,
+      interstate,
       note,
       lines,
     });
     setRecord(result.id);
+    setRevision(result.revision);
     setSavedSnapshot(snapshot);
     await load();
   };
@@ -84,6 +110,7 @@ export function PurchaseEntry({
         <label>
           Supplier
           <select
+            aria-label="Supplier"
             value={supplier}
             onChange={(e) => setSupplier(e.target.value)}
           >
@@ -104,6 +131,7 @@ export function PurchaseEntry({
           <label>
             Product and size{" "}
             <select
+              aria-label="Product and size"
               value={variant}
               onChange={(e) => pickVariant(e.target.value)}
             >
@@ -119,8 +147,8 @@ export function PurchaseEntry({
             Quantity{" "}
             <input
               type="number"
-              min="1"
-              step="1"
+              min="0.001"
+              step="any"
               value={qty}
               onChange={(e) => setQty(Number(e.target.value))}
             />
@@ -138,8 +166,8 @@ export function PurchaseEntry({
           <button
             disabled={
               !variant ||
-              !Number.isInteger(qty) ||
-              qty < 1 ||
+              !Number.isFinite(qty) ||
+              qty <= 0 ||
               lines.some((x) => x.variant === variant)
             }
             onClick={() => {
@@ -184,6 +212,22 @@ export function PurchaseEntry({
           })}
         />
         <label>
+          <input
+            type="checkbox"
+            checked={interstate}
+            onChange={(e) => setInterstate(e.target.checked)}
+          />
+          Interstate purchase
+        </label>
+        <label>
+          Supplier invoice reference
+          <input
+            value={reference}
+            maxLength={100}
+            onChange={(e) => setReference(e.target.value)}
+          />
+        </label>
+        <label>
           Notes{" "}
           <input
             value={note}
@@ -216,14 +260,17 @@ export function PurchaseEntry({
         <Table
           headers={["Date", "Supplier", "Items", "Status", ""]}
           rows={drafts.map((d) => [
-            d.created.slice(0, 10),
+            businessDay(d.created),
             d.supplier_name,
             d.lines.reduce((n: number, l: Line) => n + l.qty, 0),
             d.status,
             d.status === "draft" ? (
               <div className="actions" key={d.id}>
                 <button onClick={() => edit(d)}>Edit</button>
-                <button onClick={() => void task.run(() => validate(d.id))}>
+                <button
+                  disabled={task.busy || (record === d.id && dirty)}
+                  onClick={() => void task.run(() => validate(d.id))}
+                >
                   Validate
                 </button>
               </div>

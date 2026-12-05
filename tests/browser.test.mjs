@@ -158,3 +158,121 @@ test("browser onboarding, offline queue, reconnect, PDF, thermal print and manua
     await browser.close();
   }
 });
+
+test("shop operator creates a metre product, receives stock, bills a length and corrects an expense", async () => {
+  if (!["localhost", "127.0.0.1"].includes(new URL(base).hostname))
+    throw Error("Local tests only");
+  const browser = await chromium.launch({
+    executablePath:
+      process.env.CHROMIUM_PATH ??
+      (existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined),
+    args: ["--no-sandbox"],
+  });
+  try {
+    const ctx = await browser.newContext(),
+      page = await ctx.newPage(),
+      request = ctx.request;
+    const url = (path) => base + "/api/" + path;
+    const reg = await request.post(url("register"), {
+      data: {
+        name: "Operator",
+        shop: "Demo",
+        branch: "Town",
+        business: "Fixture",
+        email: crypto.randomUUID() + "@example.test",
+        password: crypto.randomUUID(),
+      },
+    });
+    assert.ok(reg.ok());
+    await request.post(url("master/contact"), {
+      data: { name: "Sample mill", kind: "supplier" },
+    });
+    const click = async (name) =>
+      page.getByRole("button", { name, exact: true }).click();
+    const fill = async (name, value) =>
+      page.getByLabel(name, { exact: true }).fill(String(value));
+    const state = async () => (await request.get(url("state"))).json();
+    await page.goto(base);
+    await click("Inventory");
+    await click("Products");
+    await fill("Product name", "Test fabric");
+    await fill("Category", "Fabric");
+    await fill("Description", "Cotton roll");
+    await fill("Stock unit (piece, metre, kg, set or custom)", "metre");
+    await page.getByLabel("Quantity precision").selectOption("100");
+    await fill("SKU", "ROLL");
+    await fill("Sizes (comma separated)", "Roll");
+    await fill("Colours (comma separated)", "White");
+    await fill("MRP ₹", 100);
+    await fill("Selling price ₹", 100);
+    await fill("Purchase price ₹", 12);
+    await click("Save product");
+    await expect.poll(async () => (await state()).products.length).toBe(1);
+    await click("Purchase entry / return");
+    await expect(
+      page.getByRole("heading", { name: "New purchase", exact: true }),
+    ).toBeVisible();
+    await page
+      .getByLabel("Supplier", { exact: true })
+      .selectOption({ label: "Sample mill" });
+    await page.getByLabel("Product and size").selectOption({ index: 1 });
+    await fill("Quantity", 2.75);
+    await fill("Unit cost ₹", 20);
+    await fill("Supplier invoice reference", "F-001");
+    await click("Add item");
+    await click("Save draft");
+    page.once("dialog", (d) => d.accept());
+    await click("Validate and add stock");
+    await expect.poll(async () => (await state()).products[0].stock).toBe(2.75);
+    await click("Billing");
+    await page.getByRole("button", { name: /Test fabric/ }).click();
+    await fill("Quantity ROLL", 1.5);
+    await click("Complete sale");
+    await expect(page.getByText(/^Invoice SB-/)).toBeVisible();
+    const posted = await state();
+    assert.equal(posted.products[0].stock, 1.25);
+    assert.equal(posted.products[0].stock_value, 2500);
+    await click("Expenses");
+    await page.getByLabel("Type of expense").selectOption("Water");
+    await fill("Amount paid ₹", 10);
+    await click("Save expense");
+    await click("Edit expense");
+    await fill("Amount paid ₹", 12);
+    await click("Save correction");
+    await expect
+      .poll(
+        async () =>
+          (
+            await (
+              await request.get(
+                url("outgoings?kind=expense&branch=" + posted.branch),
+              )
+            ).json()
+          )[0].amount,
+      )
+      .toBe(1200);
+    await click("Reports");
+    await expect(page.getByText("Net profit", { exact: true })).toBeVisible();
+    await expect(page.getByText("₹108.00", { exact: true })).toBeVisible();
+    const download = page.waitForEvent("download");
+    await click("Transactions CSV");
+    const file = await download;
+    const reader = await file.createReadStream();
+    let contents = "";
+    for await (const chunk of reader) contents += chunk;
+    assert.match(contents, /business_date/);
+    assert.match(contents, /15000/);
+    await click("Inventory");
+    await click("Products");
+    await click("Edit");
+    await page.getByLabel("Active variant", { exact: true }).uncheck();
+    await click("Save product");
+    await expect.poll(async () => (await state()).products[0].active).toBe(0);
+    await click("Billing");
+    await expect(page.getByRole("button", { name: /Test fabric/ })).toHaveCount(
+      0,
+    );
+  } finally {
+    await browser.close();
+  }
+});

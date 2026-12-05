@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { usePage } from "./paging";
+import { businessDay } from "../shared/business-date";
+import { useEffect, useState } from "react";
 import { api, money, csv, type Row, type State, useTask } from "./lib";
 import { Table, Panel, Form, field, num, select, type Field } from "./ui";
 import { Receipt } from "./pos";
@@ -17,6 +19,7 @@ export function Catalogue({ s, reload }: Props) {
   const [file, pick] = useState<File | null>(null),
     [q, search] = useState(""),
     [edit, editing] = useState<Row | null>(null);
+  const results = usePage("catalogue", s.branch, q, "", s);
   return (
     <>
       <Panel title="Product catalogue">
@@ -35,25 +38,26 @@ export function Catalogue({ s, reload }: Props) {
             "Available",
             "",
           ]}
-          rows={s.products
-            .filter((p) =>
-              [p.name, p.brand, p.sku]
-                .join(" ")
-                .toLowerCase()
-                .includes(q.toLowerCase()),
-            )
-            .map((p) => [
-              p.name,
-              p.category,
-              p.size + " / " + p.colour,
-              p.sku,
-              money(p.price),
-              p.stock,
-              s.user.role !== "cashier" && (
-                <button onClick={() => editing(p)}>Edit</button>
-              ),
-            ])}
+          rows={results.items.map((p) => [
+            p.name,
+            p.category,
+            p.size + " / " + p.colour,
+            p.sku,
+            money(p.price),
+            p.stock,
+            s.user.role !== "cashier" && (
+              <button
+                onClick={() => {
+                  pick(null);
+                  editing(p);
+                }}
+              >
+                Edit
+              </button>
+            ),
+          ])}
         />
+        {results.controls}
       </Panel>
       {s.user.role !== "cashier" && (
         <Panel title={edit ? "Edit variant" : "Add a style"}>
@@ -62,6 +66,32 @@ export function Catalogue({ s, reload }: Props) {
             key={edit?.id ?? "new"}
             fields={[
               field("name", "Product name"),
+              field("description", "Description", true),
+              ...(edit
+                ? [
+                    {
+                      name: "active",
+                      title: "Active variant",
+                      type: "checkbox",
+                    },
+                    {
+                      name: "style_active",
+                      title: "Active style",
+                      type: "checkbox",
+                    },
+                  ]
+                : [
+                    field(
+                      "unit",
+                      "Stock unit (piece, metre, kg, set or custom)",
+                    ),
+                    select("scale", "Quantity precision", [
+                      ["1", "Whole"],
+                      ["10", "1 decimal"],
+                      ["100", "2 decimals"],
+                      ["1000", "3 decimals"],
+                    ]),
+                  ]),
               field("category", "Category"),
               field("brand", "Brand", true),
               select("department", "Department", ["Women", "Men", "Unisex"]),
@@ -86,9 +116,11 @@ export function Catalogue({ s, reload }: Props) {
                 ? ["mrp", "price", "cost", "rate"].includes(f.name)
                   ? edit[f.name] / 100
                   : edit[f.name]
-                : "value" in f
-                  ? f.value
-                  : undefined,
+                : f.name === "unit"
+                  ? "piece"
+                  : "value" in f
+                    ? f.value
+                    : undefined,
             }))}
             action="Save product"
             submit={async (d) => {
@@ -96,6 +128,7 @@ export function Catalogue({ s, reload }: Props) {
                 await api("master/variant", {
                   ...d,
                   id: edit.id,
+                  image: file ? await upload(file) : undefined,
                   rate: paise(d.rate),
                   mrp: paise(d.mrp),
                   cost: paise(d.cost),
@@ -129,12 +162,13 @@ export function Catalogue({ s, reload }: Props) {
               await api("master/product", {
                 ...d,
                 variants,
+                scale: Number(d.scale),
                 image: await upload(file),
               });
               await reload();
             }}
           >
-            {!edit && (
+            {
               <label>
                 Product photo
                 <input
@@ -143,7 +177,7 @@ export function Catalogue({ s, reload }: Props) {
                   onChange={(e) => pick(e.target.files?.[0] ?? null)}
                 />
               </label>
-            )}
+            }
           </Form>
         </Panel>
       )}
@@ -157,22 +191,80 @@ export function Contacts({
 }: Props & { supplier?: boolean }) {
   const kind = supplier ? "supplier" : "customer",
     list = s.contacts.filter((v) => v.kind === kind),
+    [query, search] = useState(""),
+    [group, chooseGroup] = useState(""),
     [chosen, set] = useState(""),
     v = list.find((v) => v.id === chosen) ?? {};
+  const results = usePage(
+    "contacts",
+    s.branch,
+    query,
+    "&kind=" + kind + "&group=" + encodeURIComponent(group),
+    s,
+  );
+  const visible = list.filter(
+    (p) =>
+      (!group || p.groupname === group) &&
+      [p.name, p.email, p.phone]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.toLowerCase()),
+  );
   return (
     <>
       <Panel title={supplier ? "Supplier accounts" : "Customer accounts"}>
+        <label>
+          Search accounts
+          <input value={query} onChange={(e) => search(e.target.value)} />
+        </label>
+        {!supplier && (
+          <label>
+            Customer group
+            <select value={group} onChange={(e) => chooseGroup(e.target.value)}>
+              <option value="">All groups</option>
+              {[
+                ...new Set(
+                  list.map((p) => String(p.groupname)).filter(Boolean),
+                ),
+              ].map((g) => (
+                <option key={g}>{g}</option>
+              ))}
+            </select>
+          </label>
+        )}
         <button
           onClick={() =>
             csv(
               supplier ? "suppliers" : "customers",
-              list.map((p) => ({
-                name: p.name,
-                phone: p.phone,
-                email: p.email,
-                purchases: p.visits,
-                spent_rupees: (p.spend / 100).toFixed(2),
-              })),
+              visible.map((p) =>
+                supplier
+                  ? {
+                      name: p.name,
+                      purchases_rupees: (
+                        s.docs
+                          .filter(
+                            (d) => d.party === p.id && d.kind === "receive",
+                          )
+                          .reduce((n, d) => n + d.total, 0) / 100
+                      ).toFixed(2),
+                      returns_rupees: (
+                        -s.docs
+                          .filter(
+                            (d) =>
+                              d.party === p.id && d.kind === "purchase-return",
+                          )
+                          .reduce((n, d) => n + d.total, 0) / 100
+                      ).toFixed(2),
+                      outstanding_rupees: (p.balance / 100).toFixed(2),
+                    }
+                  : {
+                      name: p.name,
+                      phone: p.phone,
+                      email: p.email,
+                      purchases: p.visits,
+                      spent_rupees: (p.spend / 100).toFixed(2),
+                    },
+              ),
             )
           }
           disabled={!list.length}
@@ -188,7 +280,7 @@ export function Contacts({
             supplier ? "" : "Loyalty points",
             "",
           ]}
-          rows={list.map((p) => [
+          rows={results.items.map((p) => [
             p.name,
             p.phone,
             ...(supplier ? [] : [p.email]),
@@ -197,6 +289,7 @@ export function Contacts({
             <button onClick={() => set(p.id)}>View account</button>,
           ])}
         />
+        {results.controls}
       </Panel>
       <Panel title={chosen ? "Edit " + v.name : "New " + kind}>
         {chosen && <button onClick={() => set("")}>New {kind}</button>}
@@ -221,6 +314,16 @@ export function Contacts({
             ...(supplier
               ? []
               : [
+                  ...(s.user.role === "cashier"
+                    ? []
+                    : [
+                        num("percent", "Customer discount %"),
+                        field(
+                          "limit",
+                          "Credit limit ₹ (blank for unlimited)",
+                          true,
+                        ),
+                      ]),
                   field("groupname", "Customer group", true),
                   {
                     name: "birthday",
@@ -240,11 +343,33 @@ export function Contacts({
                     type: "checkbox",
                   },
                 ]),
-          ].map((f) => ({ ...f, value: v[f.name] }))}
+          ]
+            .filter(
+              (f) =>
+                !(chosen && s.user.role === "cashier") ||
+                ["name", "phone"].includes(f.name),
+            )
+            .map((f) => ({
+              ...f,
+              value:
+                f.name === "percent"
+                  ? (v.discount_bps ?? 0) / 100
+                  : f.name === "limit"
+                    ? v.credit_limit == null
+                      ? ""
+                      : v.credit_limit / 100
+                    : v[f.name],
+            }))}
           action="Save contact"
           submit={async (d) => {
             await api("master/contact", {
               ...d,
+              ...(d.percent !== undefined
+                ? {
+                    discount_bps: paise(d.percent),
+                    credit_limit: d.limit ? paise(Number(d.limit)) : null,
+                  }
+                : {}),
               id: chosen || undefined,
               kind,
             });
@@ -254,16 +379,53 @@ export function Contacts({
       </Panel>
       {chosen && (
         <Panel title="Account ledger">
+          {!supplier && s.user.role === "owner" && (
+            <Form
+              fields={[
+                select("direction", "Adjustment", ["Increase", "Decrease"]),
+                num("amount", "Store credit adjustment ₹"),
+                field("reason", "Reason for adjustment"),
+              ]}
+              action="Adjust store credit"
+              submit={async (d) => {
+                const slot =
+                  "wallet-adjust/" + s.user.id + "/" + s.branch + "/" + chosen;
+                const key = sessionStorage.getItem(slot) ?? crypto.randomUUID();
+                sessionStorage.setItem(slot, key);
+                await api("wallet-adjustment", {
+                  branch: s.branch,
+                  party: chosen,
+                  key,
+                  delta:
+                    paise(d.amount) * (d.direction === "Increase" ? 1 : -1),
+                  reason: d.reason,
+                });
+                sessionStorage.removeItem(slot);
+                await reload();
+              }}
+            />
+          )}
+          {!supplier && (
+            <p>Available store credit {money(v.wallet_balance ?? 0)}</p>
+          )}
           <Table
-            headers={["Document", "Date", "Type", "Total", "Credit change"]}
+            headers={[
+              "Document",
+              "Date",
+              "Type",
+              "Total",
+              "Debt change",
+              "Store credit change",
+            ]}
             rows={s.docs
               .filter((d) => d.party === chosen)
               .map((d) => [
                 d.number,
-                d.created.slice(0, 10),
+                businessDay(d.created),
                 d.kind,
                 money(d.total),
                 money(d.credit),
+                money(-d.wallet_tender),
               ])}
           />
         </Panel>
@@ -352,6 +514,26 @@ export function Business({ s, reload }: Props) {
   );
 }
 export function Staff({ s, reload }: Props) {
+  const [logSearch, setLogSearch] = useState(""),
+    [page, paginate] = useState(0),
+    [log, setLog] = useState<Row[]>([]),
+    [logError, setLogError] = useState("");
+  useEffect(() => {
+    let active = true;
+    api("audit?q=" + encodeURIComponent(logSearch) + "&offset=" + page * 50)
+      .then((x) => {
+        if (active) {
+          setLog(x);
+          setLogError("");
+        }
+      })
+      .catch((e) => {
+        if (active) setLogError(e.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [logSearch, page, s]);
   const [selected, set] = useState(""),
     v = s.staff.find((x) => x.id === selected) ?? {},
     [access, setAccess] = useState<string[]>([s.branch]);
@@ -394,7 +576,7 @@ export function Staff({ s, reload }: Props) {
           fields={[
             field("name", "Staff name"),
             { name: "email", title: "Email", type: "email" },
-            select("role", "Role", ["cashier", "manager"]),
+            select("role", "Role", ["cashier", "manager", "staff"]),
             ...(selected
               ? []
               : [
@@ -438,9 +620,28 @@ export function Staff({ s, reload }: Props) {
         </Form>
       </Panel>
       <Panel title="Activity log">
+        <label>
+          Search activity
+          <input
+            value={logSearch}
+            onChange={(e) => {
+              setLogSearch(e.target.value);
+              paginate(0);
+            }}
+          />
+        </label>
+        <button disabled={!page} onClick={() => paginate(page - 1)}>
+          Previous
+        </button>
+        <button disabled={log.length < 51} onClick={() => paginate(page + 1)}>
+          Next
+        </button>
+        <p>{logError}</p>
         <Table
-          headers={["Time (UTC)", "Staff", "Action"]}
-          rows={s.history.map((v) => [v.at, v.name, v.action])}
+          headers={["Time (UTC)", "Staff", "Action", "Before", "After"]}
+          rows={log
+            .slice(0, 50)
+            .map((v) => [v.at, v.name, v.action, v.before_json, v.after_json])}
         />
       </Panel>
     </>
@@ -532,6 +733,9 @@ export function Operations({ s, reload, kinds }: Props & { kinds: string[] }) {
           ),
         ]
       : []),
+    ...(["return", "cancel"].includes(k)
+      ? [num("wallet", "Issue store credit ₹")]
+      : []),
     field("note", "Reference or reason", true),
   ];
   return (
@@ -572,7 +776,7 @@ export function Operations({ s, reload, kinds }: Props & { kinds: string[] }) {
               <input
                 type="number"
                 min="1"
-                step="1"
+                step="any"
                 value={qty}
                 onChange={(e) => quantity(+e.target.value)}
               />
@@ -592,7 +796,7 @@ export function Operations({ s, reload, kinds }: Props & { kinds: string[] }) {
               disabled={
                 !variant ||
                 qty <= 0 ||
-                !Number.isInteger(qty) ||
+                !Number.isFinite(qty) ||
                 items.some((x) => x.variant === variant)
               }
               onClick={() =>
@@ -634,6 +838,7 @@ export function Operations({ s, reload, kinds }: Props & { kinds: string[] }) {
           }
           const x = await api("doc", {
             kind: k,
+            walletAmount: paise(d.wallet ?? 0),
             key: crypto.randomUUID(),
             branch: s.branch,
             party: d.party || null,
@@ -657,6 +862,7 @@ export function Operations({ s, reload, kinds }: Props & { kinds: string[] }) {
 export function Sales({ s }: Props) {
   const [query, search] = useState(""),
     [v, set] = useState<Row | null>(null);
+  const results = usePage("sales", s.branch, query, "", s);
   return (
     <Panel title="Find an invoice">
       <input
@@ -666,16 +872,15 @@ export function Sales({ s }: Props) {
       />
       <Table
         headers={["Number", "Type", "Date", "Amount", ""]}
-        rows={s.docs
-          .filter((v) => v.number.toLowerCase().includes(query.toLowerCase()))
-          .map((v) => [
-            v.number,
-            v.kind,
-            v.created.slice(0, 10),
-            money(v.total),
-            <button onClick={() => set(v)}>Open</button>,
-          ])}
+        rows={results.items.map((v) => [
+          v.number,
+          v.kind,
+          businessDay(v.created),
+          money(v.total),
+          <button onClick={() => set(v)}>Open</button>,
+        ])}
       />
+      {results.controls}
       {v && <Receipt doc={v} />}
     </Panel>
   );
@@ -715,7 +920,7 @@ export function Inventory({ s, reload }: Props) {
             v.sku,
             v.name,
             v.stock,
-            money(v.stock * v.cost),
+            money(v.stock_value),
             v.stock <= v.low ? "Low" : "In stock",
           ])}
         />
@@ -746,6 +951,14 @@ export function Marketing({ s, reload }: Props) {
               "inactive",
               "birthday",
               "purchase",
+              "anniversary",
+              "group",
+            ]),
+            field("audience_group", "Group name for group audience", true),
+            select("occasion", "Campaign type", [
+              "general",
+              "festival",
+              "new arrivals",
             ]),
             num("minimum", "Minimum spend ₹ for purchase segment"),
             field("template", "Approved WhatsApp template name"),
@@ -785,8 +998,24 @@ export function Marketing({ s, reload }: Props) {
       </Panel>
       <Panel title="Campaign history">
         <Table
-          headers={["Campaign", "Audience", "Created"]}
-          rows={s.campaigns.map((c) => [c.name, c.segment, c.created])}
+          headers={[
+            "Campaign",
+            "Segment",
+            "Created",
+            "Type",
+            "Recipients",
+            "Delivered",
+            "Read",
+          ]}
+          rows={s.campaigns.map((c) => [
+            c.name,
+            c.segment,
+            c.created,
+            c.occasion,
+            c.audience,
+            c.delivered,
+            c.reads,
+          ])}
         />
       </Panel>
       <Panel title="Delivery history">

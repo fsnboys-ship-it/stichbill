@@ -1,3 +1,4 @@
+import { scaledQuantity, proportional } from "../shared/quantity";
 import { z } from "zod";
 import {
   type User,
@@ -32,6 +33,8 @@ const schema = z.object({
     "supplier-payment",
   ]),
   key: z.uuid(),
+  walletAmount: cash.optional(),
+  authorizeZero: z.literal(true).optional(),
   expectedActor: z.uuid().optional(),
   seller: z.uuid().optional(),
   expectedTotal: cash.optional(),
@@ -45,9 +48,10 @@ const schema = z.object({
     .array(
       z.object({
         variant: z.uuid(),
-        qty: z.number().int().min(1).max(100000),
+        qty: z.number().positive().max(100000),
         discount: cash.default(0),
         cost: cash.optional(),
+        priceOverride: cash.optional(),
       }),
     )
     .max(100)
@@ -67,6 +71,7 @@ export async function post(
   u: User,
   body: unknown,
   batch?: D1PreparedStatement[],
+  balances = new Map<string, { qty: number; value: number }>(),
 ) {
   const a = schema.parse(body),
     t = u.t,
@@ -153,7 +158,12 @@ export async function post(
   }
   const old = original ? JSON.parse(original.data) : null;
   const oldLines = original
-    ? await rows(e, "select * from lines where t=? and doc=?", t, original.id)
+    ? await rows(
+        e,
+        "select l.*,lv.extended_cost from lines l left join line_values lv on lv.t=l.t and lv.doc=l.doc and lv.variant=l.variant where l.t=? and l.doc=?",
+        t,
+        original.id,
+      )
     : [];
   if (
     k === "cancel" &&
@@ -164,22 +174,33 @@ export async function post(
     a.lines.map(async (l) => {
       const v = await one(
         e,
-        "select v.*,p.name,p.hsn from variants v join products p on p.id=v.product and p.t=v.t where v.t=? and v.id=?",
+        "select v.*,coalesce(vs.active,1) active,p.name,p.hsn,p.category,coalesce(pd.active,1) style_active,coalesce(pd.scale,1) scale,coalesce(pd.unit,'piece') unit from variants v left join variant_status vs on vs.t=v.t and vs.variant=v.id join products p on p.id=v.product and p.t=v.t left join product_details pd on pd.t=p.t and pd.product=p.id where v.t=? and v.id=?",
         t,
         l.variant,
       );
       if (!v) fail("Unknown variant");
+      if (sale && (!v.active || !v.style_active))
+        fail("Product is archived", 409);
+      if (l.priceOverride !== undefined) {
+        permit(u, "owner", "manager");
+        if (!sale) fail("Price overrides apply only to sales");
+      }
+      const rawQty = scaledQuantity(l.qty, v.scale);
       const source = oldLines.find((x) => x.variant === l.variant);
       if (
         original &&
         (!source ||
-          source.used + l.qty > source.qty ||
-          (k === "cancel" && l.qty !== source.qty))
+          source.used + rawQty > source.qty ||
+          (k === "cancel" && rawQty !== source.qty))
       )
         fail("Quantity exceeds original balance");
       const snapshot = old?.items.find((x: any) => x.variant === l.variant);
       return {
         ...l,
+        rawQty,
+        scale: v.scale,
+        unit: v.unit,
+        category: snapshot?.category ?? v.category,
         name: snapshot?.name ?? v.name,
         sku: snapshot?.sku ?? v.sku,
         size: snapshot?.size ?? v.size,
@@ -187,16 +208,32 @@ export async function post(
         hsn: snapshot?.hsn ?? v.hsn,
         price: purchase
           ? (snapshot?.price ?? l.cost ?? v.cost)
-          : (snapshot?.price ?? v.price),
+          : (snapshot?.price ?? l.priceOverride ?? v.price),
         cost: snapshot?.cost ?? v.cost,
         rate: snapshot?.rate ?? v.rate,
         inclusive: snapshot?.inclusive ?? !!v.inclusive,
       };
     }),
   );
+  const terms =
+    party && sale
+      ? await one(
+          e,
+          "select * from customer_terms where t=? and party=?",
+          t,
+          party,
+        )
+      : null;
+  const subtotal = catalogue.reduce(
+    (n, l) => n + proportional(l.price, l.rawQty, l.scale) - l.discount,
+    0,
+  );
+  const customerDiscount = terms
+    ? proportional(Math.max(0, subtotal), terms.discount_bps, 10000)
+    : 0;
   const prices = quote(
     catalogue,
-    a.discount,
+    Math.max(a.discount, customerDiscount),
     shop.mode === "Regular",
     a.interstate,
   );
@@ -206,8 +243,8 @@ export async function post(
       const source = oldLines.find((x) => x.variant === l.variant)!;
       const snap = old.items.find((x: any) => x.variant === l.variant);
       const share = (n: number) =>
-        Math.round((n * (source.used + l.qty)) / source.qty) -
-        Math.round((n * source.used) / source.qty);
+        proportional(n, source.used + l.rawQty, source.qty) -
+        proportional(n, source.used, source.qty);
       const base = share(snap.base),
         cgst = share(snap.cgst),
         sgst = share(snap.sgst),
@@ -223,10 +260,159 @@ export async function post(
     }
     return { ...l, ...p };
   });
+  const inventoryOps = new Map<string, D1PreparedStatement[]>();
+  const extendedCosts = new Map<string, number>();
+  for (const line of items) {
+    if (k === "order") continue;
+    const ops: D1PreparedStatement[] = [];
+    inventoryOps.set(line.variant, ops);
+    const get = async (branchId: string) => {
+      const key = branchId + "/" + line.variant;
+      let prior = balances.get(key);
+      if (!prior) {
+        const row = await one(
+          e,
+          "select s.qty,coalesce(v.value,0) value from stock s left join stock_values v on v.t=s.t and v.branch=s.branch and v.variant=s.variant where s.t=? and s.branch=? and s.variant=?",
+          t,
+          branchId,
+          line.variant,
+        );
+        prior = { qty: row?.qty ?? 0, value: row?.value ?? 0 };
+        balances.set(key, prior);
+      }
+      return prior;
+    };
+    const current = await get(b);
+    const incoming = [
+      "receive",
+      "opening",
+      "adjust-add",
+      "return",
+      "cancel",
+    ].includes(k);
+    if (!incoming && current.qty < line.rawQty) fail("Insufficient stock", 409);
+    const priorLine = oldLines.find((x) => x.variant === line.variant);
+    const value = !incoming
+      ? proportional(current.value, line.rawQty, current.qty)
+      : receive
+        ? line.base
+        : reverse && priorLine
+          ? proportional(
+              priorLine.extended_cost ?? priorLine.cost * priorLine.qty,
+              priorLine.used + line.rawQty,
+              priorLine.qty,
+            ) -
+            proportional(
+              priorLine.extended_cost ?? priorLine.cost * priorLine.qty,
+              priorLine.used,
+              priorLine.qty,
+            )
+          : proportional(line.cost, line.rawQty, line.scale);
+    extendedCosts.set(line.variant, value);
+    const move = async (branchId: string, sign: number) => {
+      const balance = await get(branchId);
+      ops.push(
+        sql(
+          e,
+          "insert into checks select coalesce((select qty from stock where t=? and branch=? and variant=?),0)=? and coalesce((select value from stock_values where t=? and branch=? and variant=?),0)=?",
+          t,
+          branchId,
+          line.variant,
+          balance.qty,
+          t,
+          branchId,
+          line.variant,
+          balance.value,
+        ),
+        sql(e, "delete from checks"),
+        sql(
+          e,
+          "insert into stock_values(t,branch,variant,value) values(?,?,?,?) on conflict(t,branch,variant) do update set value=excluded.value",
+          t,
+          branchId,
+          line.variant,
+          balance.value + sign * value,
+        ),
+      );
+      balances.set(branchId + "/" + line.variant, {
+        qty: balance.qty + sign * line.rawQty,
+        value: balance.value + sign * value,
+      });
+    };
+    await move(b, incoming ? 1 : -1);
+    if (k === "transfer") await move(a.destination!, 1);
+  }
   const sum = (key: "base" | "total" | "cgst" | "sgst" | "igst") =>
     items.reduce((n, l) => n + l[key], 0);
-  const paid = a.payments.reduce((n, p) => n + p.amount, 0),
+  const walletAmount = a.walletAmount ?? 0;
+  if (walletAmount && (!party || !["sale", "return", "cancel"].includes(k)))
+    fail("Choose a customer for store credit");
+  const paid = a.payments.reduce((n, p) => n + p.amount, walletAmount),
     total = settle ? paid : sum("total");
+  let discountAudit: Record<string, unknown> | null = null;
+  if (sale) {
+    const discounted = sum("total") === 0 || items.some((l) => l.discount > 0);
+    if (discounted) {
+      const discount = items.reduce((n, l) => n + l.discount, 0);
+      const original = items.reduce(
+        (n, l) => n + proportional(l.price, l.rawQty, l.scale),
+        0,
+      );
+      let approved = u.id;
+      if (u.role === "cashier") {
+        const policy = await one(
+          e,
+          "select * from discount_policy where t=?",
+          t,
+        );
+        if (
+          total === 0 ||
+          discount > (policy?.amount ?? 0) ||
+          discount * 10000 > original * (policy?.bps ?? 0)
+        ) {
+          const approvalHash = await digest(
+            JSON.stringify([fingerprint, original, discount, total]),
+          );
+          await sql(
+            e,
+            "insert into discount_requests(t,request,branch,actor,fingerprint,original,discount,total) values(?,?,?,?,?,?,?,?) on conflict(t,request) do nothing",
+            t,
+            a.key,
+            b,
+            u.id,
+            approvalHash,
+            original,
+            discount,
+            total,
+          ).run();
+          const request = await one(
+            e,
+            "select * from discount_requests where t=? and request=?",
+            t,
+            a.key,
+          );
+          if (request?.actor !== u.id || request?.fingerprint !== approvalHash)
+            fail("Bill changed. Review the draft and submit again.", 409);
+          if (request.status !== "approved")
+            fail(
+              request.status === "rejected"
+                ? "Discount rejected. Review the bill."
+                : "Manager approval requested. Retry after approval.",
+              409,
+            );
+          approved = request.approved;
+        }
+      } else if (!total && !a.authorizeZero)
+        fail("Explicitly confirm the zero-value sale", 409);
+      discountAudit = {
+        requestedBy: u.id,
+        approvedBy: approved,
+        original,
+        discount,
+        total,
+      };
+    }
+  }
   if (a.expectedTotal !== undefined && a.expectedTotal !== total)
     fail("Price changed. Review the bill before confirming.", 409);
   const monetary = sale || receive || reverse || settle;
@@ -236,12 +422,51 @@ export async function post(
   if ((credit || settle) && !party) fail("Select a contact for credit");
   const doc = id(),
     statements: D1PreparedStatement[] = [];
+  if (sale && credit && terms?.credit_limit != null) {
+    statements.push(
+      sql(
+        e,
+        "insert into checks select coalesce(sum(credit),0)+?<=? from docs where t=? and branch=? and party=?",
+        credit,
+        terms.credit_limit,
+        t,
+        b,
+        party,
+      ),
+      sql(e, "delete from checks"),
+    );
+  }
+  if (sale && walletAmount)
+    statements.push(
+      sql(
+        e,
+        "insert into checks select coalesce(sum(delta),0)>=? from wallet where t=? and branch=? and party=?",
+        walletAmount,
+        t,
+        b,
+        party,
+      ),
+      sql(e, "delete from checks"),
+    );
+  if (reverse && walletAmount)
+    statements.push(
+      sql(
+        e,
+        "insert into checks select ?<=max(0,?-max(0,coalesce(sum(credit),0))) from docs where t=? and branch=? and party=?",
+        walletAmount,
+        total,
+        t,
+        b,
+        party,
+      ),
+      sql(e, "delete from checks"),
+    );
   if (settle || (reverse && credit)) {
     const reduction = settle ? paid : credit;
     statements.push(
       sql(
         e,
-        `insert into checks select coalesce(sum(credit),0)>=? from docs where t=? and branch=? and party=? and kind in (${supplier ? "'receive','supplier-payment','purchase-return'" : "'sale','return','cancel','customer-payment'"})`,
+        `insert into checks select coalesce(sum(credit),0)>=? from docs where t=? and branch=? and party=? and kind in (${supplier ? "'receive','supplier-payment','purchase-return','supplier-payment-reversal'" : "'sale','return','cancel','customer-payment','customer-payment-reversal'"})`,
         reduction,
         t,
         b,
@@ -254,6 +479,7 @@ export async function post(
   else if (reverse) credit = -credit;
   const sign = reverse ? -1 : 1,
     snapshot = JSON.stringify({
+      discountAudit,
       shop: old?.shop ?? shop,
       contact: contact
         ? {
@@ -303,7 +529,7 @@ export async function post(
         sql(
           e,
           "update lines set used=used+? where t=? and doc=? and variant=? and used=?",
-          l.qty,
+          l.rawQty,
           t,
           original.id,
           l.variant,
@@ -316,16 +542,28 @@ export async function post(
     statements.push(
       sql(
         e,
-        "insert into lines values(?,?,?,?,0,?,?)",
+        "insert into lines(t,doc,variant,qty,used,amount,cost) values(?,?,?,?,0,?,?)",
         t,
         doc,
         l.variant,
-        l.qty,
+        l.rawQty,
         l.total,
         l.cost,
       ),
     );
+    statements.push(
+      sql(
+        e,
+        "insert into line_values values(?,?,?,?,?)",
+        t,
+        doc,
+        l.variant,
+        extendedCosts.get(l.variant) ?? null,
+        l.category,
+      ),
+    );
     if (k !== "order") {
+      statements.push(...inventoryOps.get(l.variant)!);
       const plus = [
         "receive",
         "opening",
@@ -341,7 +579,7 @@ export async function post(
           doc,
           b,
           l.variant,
-          plus ? l.qty : -l.qty,
+          plus ? l.rawQty : -l.rawQty,
         ),
       );
       if (k === "transfer")
@@ -353,11 +591,23 @@ export async function post(
             doc,
             a.destination,
             l.variant,
-            l.qty,
+            l.rawQty,
           ),
         );
     }
   }
+  if (walletAmount)
+    statements.push(
+      sql(
+        e,
+        "insert into wallet values(?,?,?,?,?)",
+        t,
+        b,
+        party,
+        doc,
+        sale ? -walletAmount : walletAmount,
+      ),
+    );
   for (const p of a.payments)
     statements.push(
       sql(
@@ -427,8 +677,9 @@ export async function exchange(e: Env, u: User, body: any) {
   const old = await previous();
   if (old) return match(old);
   const batch: D1PreparedStatement[] = [];
-  const back = await post(e, u, input.back, batch),
-    sale = await post(e, u, input.out, batch);
+  const balances = new Map<string, { qty: number; value: number }>();
+  const back = await post(e, u, input.back, batch, balances),
+    sale = await post(e, u, input.out, batch, balances);
   batch.push(
     sql(
       e,

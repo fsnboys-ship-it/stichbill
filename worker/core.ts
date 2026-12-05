@@ -216,7 +216,7 @@ export async function session(r: Request, e: Env) {
   const key = await digest(token);
   const u = await sql(
     e,
-    "select u.id,u.name,u.email,u.role,u.t from sessions s join users u on u.id=s.user where s.token=? and s.expires>? and u.active=1",
+    "select u.id,u.name,u.email,case when exists(select 1 from general_staff g where g.t=u.t and g.user=u.id) then 'staff' else u.role end role,u.t,s.expires sessionExpires from sessions s join users u on u.id=s.user where s.token=? and s.expires>? and u.active=1",
     key,
     now(),
   ).first<User>();

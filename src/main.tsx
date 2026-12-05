@@ -1,6 +1,20 @@
-import { useEffect, useState } from "react";
+import { ExchangeDesk } from "./exchange";
+import { OwnerSummary, Register } from "./accounts";
+import { Discounts } from "./discounts";
+import { businessDay } from "../shared/business-date";
+import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { api, money, scope, store, type State, type Row, useTask } from "./lib";
+import {
+  api,
+  money,
+  scope,
+  clearDeviceUser,
+  deviceKeys,
+  store,
+  type State,
+  type Row,
+  useTask,
+} from "./lib";
 import { POS } from "./pos";
 import { Reports } from "./reports";
 import { Spending } from "./spending";
@@ -98,21 +112,35 @@ function App() {
     [loading, load] = useState(true),
     [problem, err] = useState(""),
     task = useTask();
-  async function refresh(b?: string) {
-    const x: State = await api("state" + (b ? "?branch=" + b : ""));
+  const request = useRef(0);
+  async function refresh(b?: string, view = screen + "/" + tab) {
+    const seq = ++request.current;
+    const x: State = await api(
+      "state?view=" + encodeURIComponent(view) + (b ? "&branch=" + b : ""),
+    );
+    if (seq !== request.current) return;
     set(x);
     const k = scope(x);
     sessionStorage.setItem("stich-scope", k);
-    await store(k + "/state", {
-      ...x,
-      history: [],
-      staff: [],
-      messages: [],
-      campaigns: [],
-      docs: [],
-      payments: [],
-      movements: [],
-    });
+    if (
+      view.startsWith("Dashboard") ||
+      view === "Billing/" ||
+      view === "Billing/New bill"
+    )
+      await store(k + "/state", {
+        ...x,
+        products: x.products.map(({ cost, stock_value, ...p }) => p),
+        contacts: x.contacts
+          .filter((c) => c.kind === "customer")
+          .map((c) => ({ id: c.id, kind: c.kind, name: c.name })),
+        history: [],
+        staff: [],
+        messages: [],
+        campaigns: [],
+        docs: [],
+        payments: [],
+        movements: [],
+      });
     err("");
   }
   useEffect(() => {
@@ -121,7 +149,7 @@ function App() {
         const k = sessionStorage.getItem("stich-scope");
         if (!e.status && k) {
           const saved = await store(k + "/state");
-          if (saved) {
+          if (saved && saved.user.sessionExpires > Date.now() / 1000) {
             set(saved);
             return;
           }
@@ -130,6 +158,18 @@ function App() {
       })
       .finally(() => load(false));
   }, []);
+  useEffect(() => {
+    if (!s?.user.sessionExpires) return;
+    const timer = setTimeout(
+      () => {
+        sessionStorage.removeItem("stich-scope");
+        set(null);
+        err("Session expired. Sign in to continue.");
+      },
+      Math.max(0, s.user.sessionExpires * 1000 - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [s?.user.sessionExpires]);
   if (location.pathname === "/admin") return <Admin />;
   if (loading) return <main>Opening Stich Bill…</main>;
   if (!s)
@@ -165,7 +205,7 @@ function App() {
             action={register ? "Create shop and open billing" : "Sign in"}
             submit={async (d) => {
               await api(register ? "register" : "login", d);
-              await refresh();
+              await refresh(undefined, register ? "Billing/" : "Dashboard/");
               go(register ? "Billing" : "Dashboard");
             }}
           />
@@ -179,7 +219,7 @@ function App() {
       </div>
     );
   const owner = s.user.role === "owner",
-    lead = s.user.role !== "cashier",
+    lead = ["owner", "manager"].includes(s.user.role),
     nav = [
       "Dashboard",
       "Billing",
@@ -191,7 +231,12 @@ function App() {
     ],
     props = { s, reload: () => refresh(s.branch) };
   const tabs: Record<string, string[]> = {
-    Billing: ["New bill", "Sales history", "Sales returns"],
+    Billing: [
+      "New bill",
+      "Sales history",
+      "Payment register",
+      ...(lead ? ["Sales returns", "Discount approvals"] : []),
+    ],
     "Purchase entry / return": [
       "Purchases",
       "Purchase returns",
@@ -205,11 +250,18 @@ function App() {
   };
   const selected = tabs[screen]?.includes(tab) ? tab : tabs[screen]?.[0];
   const open = (name: string, nextTab = "") => {
-    go(name);
-    setTab(nextTab);
+    if (!navigator.onLine) {
+      go(name);
+      setTab(nextTab);
+      return;
+    }
+    void task.run(async () => {
+      await refresh(s.branch, name + "/" + nextTab);
+      go(name);
+      setTab(nextTab);
+    });
   };
-  const indiaDay = (value: string) =>
-    new Date(new Date(value).getTime() + 19800000).toISOString().slice(0, 10);
+  const indiaDay = businessDay;
   const today = indiaDay(new Date().toISOString());
   const salesWeek = Array.from({ length: 7 }, (_, offset) => {
     const date = new Date(Date.now() + 19800000 - (6 - offset) * 86400000)
@@ -234,7 +286,7 @@ function App() {
           <img src="/stitchbill-logo.png" alt="StitchBill" />
         </div>
         <nav>
-          {nav.map((n) => (
+          {(s.user.role === "staff" ? [] : nav).map((n) => (
             <button
               aria-current={screen === n ? "page" : undefined}
               key={n}
@@ -250,10 +302,18 @@ function App() {
         <button
           onClick={() =>
             task.run(async () => {
+              const prefix = s.user.t + "/" + s.user.id + "/";
+              for (const k of await deviceKeys(prefix))
+                if (k.endsWith("/queue") && (await store(k))?.length)
+                  throw Error(
+                    "Sync pending bills in their branches before signing out.",
+                  );
               await api("logout", {});
+              await clearDeviceUser(prefix);
               sessionStorage.removeItem("stich-scope");
               set(null);
-              open("Dashboard");
+              go("Dashboard");
+              setTab("");
             })
           }
         >
@@ -287,7 +347,7 @@ function App() {
               <button
                 key={name}
                 aria-current={selected === name ? "page" : undefined}
-                onClick={() => setTab(name)}
+                onClick={() => open(screen, name)}
               >
                 {name}
               </button>
@@ -295,7 +355,18 @@ function App() {
           </div>
         )}
         <div key={scope(s) + screen + selected}>
-          {screen === "Dashboard" ? (
+          {screen === "Billing" && selected === "Payment register" ? (
+            <Register s={s} />
+          ) : s.user.role === "staff" ? (
+            <Panel title="Available stock">
+              <Table
+                headers={["Item", "SKU", "Available"]}
+                rows={s.products.map((p) => [p.name, p.sku, p.stock])}
+              />
+            </Panel>
+          ) : screen === "Billing" && selected === "Discount approvals" ? (
+            <Discounts s={s} />
+          ) : screen === "Dashboard" ? (
             <>
               <div className="metrics">
                 <div>
@@ -344,6 +415,7 @@ function App() {
                   ))}
                 </div>
               </Panel>
+              {owner && <OwnerSummary />}
               <Panel title="What would you like to do?">
                 <div className="actions">
                   <button onClick={() => open("Billing", "New bill")}>
@@ -387,7 +459,7 @@ function App() {
           ) : screen === "Billing" && selected === "Sales returns" ? (
             <>
               <Operations {...props} kinds={["return", "cancel"]} />
-              <Exchange {...props} />
+              <ExchangeDesk {...props} />
             </>
           ) : screen === "Customers" && selected === "Payments" ? (
             <Operations {...props} kinds={["customer-payment"]} />

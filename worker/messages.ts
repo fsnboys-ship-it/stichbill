@@ -18,7 +18,18 @@ export async function campaign(e: Env, u: User, input: unknown) {
   const a = z
     .object({
       name: label,
-      segment: z.enum(["repeat", "inactive", "birthday", "purchase"]),
+      segment: z.enum([
+        "repeat",
+        "inactive",
+        "birthday",
+        "purchase",
+        "anniversary",
+        "group",
+      ]),
+      audience_group: z.string().trim().max(140).default(""),
+      occasion: z
+        .enum(["general", "festival", "new arrivals"])
+        .default("general"),
       template: z.string().regex(/^[a-z0-9_]{1,128}$/),
       minimum: z.number().int().nonnegative().default(0),
     })
@@ -30,29 +41,42 @@ export async function campaign(e: Env, u: User, input: unknown) {
   );
   if (!plan?.marketing) fail("Plan excludes campaigns", 403);
   const conditions = {
-    repeat: "count(d.id)>=2",
-    inactive: "max(d.created)<strftime('%Y-%m-%d','now','-90 days')",
-    birthday: "substr(c.birthday,6)=strftime('%m-%d','now')",
-    purchase: "coalesce(sum(d.total),0)>=?",
+    repeat: "count(case when d.net_units>0 then 1 end)>=2",
+    inactive:
+      "max(case when d.net_units>0 then date(d.created,'+330 minutes') end)<date('now','+330 minutes','-90 days')",
+    birthday: "substr(c.birthday,6)=strftime('%m-%d','now','+330 minutes')",
+    purchase: "coalesce(sum(d.net),0)>=?",
+    anniversary:
+      "substr(c.anniversary,6)=strftime('%m-%d','now','+330 minutes')",
+    group: "c.groupname=?",
   };
+  if (a.segment === "group" && !a.audience_group)
+    fail("Choose a customer group");
   const cid = id();
   await e.DB.batch([
     sql(
       e,
-      "insert into campaigns(t,id,name,segment,template) values(?,?,?,?,?)",
+      "insert into campaigns(t,id,name,segment,template,audience_group,occasion) values(?,?,?,?,?,?,?)",
       u.t,
       cid,
       a.name,
       a.segment,
       a.template,
+      a.audience_group,
+      a.occasion,
     ),
     sql(
       e,
-      `insert into messages(id,t,party,campaign,template,purpose,state) select hex(randomblob(16)),c.t,c.id,?,?,'promotion','queued' from contacts c left join docs d on d.t=c.t and d.party=c.id and d.kind='sale' where c.t=? and c.kind='customer' and c.consent=1 and c.phone!='' group by c.id having ${conditions[a.segment]}`,
+      `insert into messages(id,t,party,campaign,template,purpose,state) select hex(randomblob(16)),c.t,c.id,?,?,'promotion','queued' from contacts c left join (select sale.t,sale.party,sale.created,sale.total+coalesce((select sum(r.total) from docs r where r.t=sale.t and r.original=sale.id and r.kind in ('return','cancel')),0) net,(select sum(l.qty-l.used) from lines l where l.t=sale.t and l.doc=sale.id) net_units from docs sale where sale.kind='sale' and sale.t=?) d on d.t=c.t and d.party=c.id where c.t=? and c.kind='customer' and c.consent=1 and c.phone!='' group by c.id having ${conditions[a.segment]}`,
       cid,
       a.template,
       u.t,
-      ...(a.segment === "purchase" ? [a.minimum] : []),
+      u.t,
+      ...(a.segment === "purchase"
+        ? [a.minimum]
+        : a.segment === "group"
+          ? [a.audience_group]
+          : []),
     ),
     audit(e, u, "campaign", cid),
   ]);

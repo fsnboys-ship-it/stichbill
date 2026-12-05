@@ -1,3 +1,6 @@
+import { page } from "./lists";
+import { adjustWallet, businessTotals, till, reversePayment } from "./accounts";
+import { businessDay, dateBoundary } from "../shared/business-date";
 import { z } from "zod";
 import {
   type Env,
@@ -20,7 +23,14 @@ import { exchange, post } from "./finance";
 import { master, state } from "./master";
 import { invoice, printDocument } from "./invoice";
 import { campaign, dispatch, webhook } from "./messages";
-import { listOutgoings, saveOutgoing, voidOutgoing } from "./outgoings";
+import {
+  spendingPage,
+  changeExpense,
+  expenseReceipt,
+  listOutgoings,
+  saveOutgoing,
+  voidOutgoing,
+} from "./outgoings";
 import {
   listPurchaseDrafts,
   savePurchaseDraft,
@@ -112,7 +122,128 @@ async function handle(r: Request, e: Env) {
       fail("Subscription expired or suspended", 403);
   }
   if (path === "/api/state" && m === "GET")
-    return json(await state(e, u, url.searchParams.get("branch")));
+    return json(
+      await state(
+        e,
+        u,
+        url.searchParams.get("branch"),
+        url.searchParams.get("view") ?? "",
+      ),
+    );
+  if (u.role === "staff") fail("Read-only stock access", 403);
+  if (path.startsWith("/api/list/") && m === "GET")
+    return json(await page(e, u, url, path.slice(10)));
+  if (path === "/api/audit" && m === "GET") {
+    permit(u, "owner");
+    const term = "%" + (url.searchParams.get("q") ?? "").slice(0, 140) + "%",
+      offset = z.coerce
+        .number()
+        .int()
+        .min(0)
+        .parse(url.searchParams.get("offset") ?? 0);
+    return json(
+      await rows(
+        e,
+        `select a.id,a.at,a.action,a.entity,u.name, (select before_json from change_history h where h.t=a.t and h.entity=a.entity and h.action=a.action and h.at=a.at order by rowid desc limit 1) before_json,(select after_json from change_history h where h.t=a.t and h.entity=a.entity and h.action=a.action and h.at=a.at order by rowid desc limit 1) after_json from audit a left join users u on u.t=a.t and u.id=a.user where a.t=? and (a.action like ? or u.name like ? or a.entity like ?) order by a.id desc limit 51 offset ?`,
+        u.t,
+        term,
+        term,
+        term,
+        offset,
+      ),
+    );
+  }
+  if (path === "/api/wallet-adjustment" && m === "POST")
+    return json(await adjustWallet(e, u, await r.json()));
+  if (path === "/api/business-totals" && m === "GET")
+    return json(
+      await businessTotals(
+        e,
+        u,
+        url.searchParams.get("from") ?? businessDay(),
+        url.searchParams.get("to") ?? businessDay(),
+      ),
+    );
+  if (path === "/api/till" && ["POST", "GET"].includes(m))
+    return json(
+      await till(
+        e,
+        u,
+        url.searchParams.get("branch") ?? "",
+        url.searchParams.get("day") ?? businessDay(),
+        m === "POST" ? await r.json() : undefined,
+      ),
+    );
+  if (path.startsWith("/api/payment-reversal/") && m === "POST")
+    return json(
+      await reversePayment(
+        e,
+        u,
+        z.uuid().parse(path.split("/")[3]),
+        ((await r.json()) as { reason: string }).reason,
+      ),
+    );
+  if (path === "/api/discount-policy" && m === "POST") {
+    permit(u, "owner");
+    const d = z
+      .object({
+        bps: z.number().int().min(0).max(10000),
+        amount: z.number().int().nonnegative().max(1e9),
+      })
+      .parse(await r.json());
+    await e.DB.batch([
+      sql(
+        e,
+        "insert into discount_policy values(?,?,?) on conflict(t) do update set bps=excluded.bps,amount=excluded.amount",
+        u.t,
+        d.bps,
+        d.amount,
+      ),
+      audit(e, u, "discount policy", JSON.stringify(d)),
+    ]);
+    return json({ ok: true });
+  }
+  if (path === "/api/discounts" && m === "GET") {
+    permit(u, "owner", "manager");
+    const b = url.searchParams.get("branch") ?? "";
+    await branch(e, u, b);
+    return json({
+      policy: (await one(
+        e,
+        "select * from discount_policy where t=?",
+        u.t,
+      )) ?? { bps: 0, amount: 0 },
+      requests: await rows(
+        e,
+        "select d.*,u.name from discount_requests d join users u on u.t=d.t and u.id=d.actor where d.t=? and d.branch=? and d.status='pending'",
+        u.t,
+        b,
+      ),
+    });
+  }
+  if (path.startsWith("/api/discounts/") && m === "POST") {
+    permit(u, "owner", "manager");
+    const d = z
+      .object({ branch: z.uuid(), decision: z.enum(["approve", "reject"]) })
+      .parse(await r.json());
+    await branch(e, u, d.branch);
+    const request = z.uuid().parse(path.split("/").pop());
+    await e.DB.batch([
+      sql(
+        e,
+        "update discount_requests set status=?,approved=? where t=? and branch=? and request=? and status='pending'",
+        d.decision === "approve" ? "approved" : "rejected",
+        u.id,
+        u.t,
+        d.branch,
+        request,
+      ),
+      sql(e, "insert into checks values(changes()=1)"),
+      sql(e, "delete from checks"),
+      audit(e, u, d.decision + " discount", request),
+    ]);
+    return json({ ok: true });
+  }
   if (path === "/api/purchase-drafts" && m === "GET")
     return json(
       await listPurchaseDrafts(e, u, url.searchParams.get("branch") ?? ""),
@@ -126,6 +257,17 @@ async function handle(r: Request, e: Env) {
   )
     return json(
       await validatePurchaseDraft(e, u, z.uuid().parse(path.split("/")[3])),
+    );
+  if (path === "/api/spending-page" && m === "GET")
+    return json(await spendingPage(e, u, url));
+  const expensePath = path.match(
+    /^\/api\/outgoings\/([\w-]+)\/(edit|receipt)$/,
+  );
+  if (expensePath && expensePath[2] === "receipt")
+    return expenseReceipt(e, u, z.uuid().parse(expensePath[1]), r);
+  if (expensePath && m === "POST")
+    return json(
+      await changeExpense(e, u, z.uuid().parse(expensePath[1]), await r.json()),
     );
   if (path === "/api/outgoings" && m === "GET")
     return json(
@@ -168,12 +310,15 @@ async function handle(r: Request, e: Env) {
   if (path === "/api/branches-report" && m === "GET") {
     permit(u, "owner", "manager");
     const from = url.searchParams.get("from") ?? "";
+    const to = z.iso.date().parse(url.searchParams.get("to") ?? businessDay());
+    if (from) z.iso.date().parse(from);
     if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) fail("Invalid report date");
     return json(
       await rows(
         e,
-        "select b.id,b.name,s.name shop,coalesce(sum(case when d.kind in ('sale','return','cancel') then d.total else 0 end),0) sales,count(case when d.kind='sale' then 1 end) invoices,coalesce(sum(case when d.kind in ('sale','return','cancel','customer-payment') then d.credit else 0 end),0) outstanding from branches b join shops s on b.shop=s.id and s.t=b.t left join docs d on d.t=b.t and d.branch=b.id and d.created>=? where b.t=? and (?='owner' or exists(select 1 from access a where a.t=b.t and a.user=? and a.branch=b.id)) group by b.id order by s.name,b.name",
-        from,
+        "select b.id,b.name,s.name shop,coalesce(sum(case when d.kind in ('sale','return','cancel') then d.total else 0 end),0) sales,count(case when d.kind='sale' then 1 end) invoices,coalesce(sum(case when d.kind in ('sale','return','cancel','customer-payment','customer-payment-reversal') then d.credit else 0 end),0) outstanding from branches b join shops s on b.shop=s.id and s.t=b.t left join docs d on d.t=b.t and d.branch=b.id and d.created>=? and d.created<? where b.t=? and (?='owner' or exists(select 1 from access a where a.t=b.t and a.user=? and a.branch=b.id)) group by b.id order by s.name,b.name",
+        from ? dateBoundary(from) : "",
+        dateBoundary(to, true),
         u.t,
         u.role,
         u.id,
@@ -184,14 +329,17 @@ async function handle(r: Request, e: Env) {
     permit(u, "owner", "manager");
     const b = url.searchParams.get("branch") ?? "";
     const from = url.searchParams.get("from") ?? "";
+    const to = z.iso.date().parse(url.searchParams.get("to") ?? businessDay());
+    if (from) z.iso.date().parse(from);
     if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) fail("Invalid report date");
     await branch(e, u, b);
     const data = await rows(
       e,
-      "select v.sku,p.name,sum((case when d.kind='sale' then 1 else -1 end)*l.qty) units,sum((case when d.kind='sale' then 1 else -1 end)*l.cost*l.qty) cost,sum((case when d.kind='sale' then 1 else -1 end)*l.amount) gross from lines l join docs d on l.t=d.t and l.doc=d.id join variants v on v.id=l.variant and v.t=l.t join products p on p.id=v.product and p.t=v.t where d.t=? and d.branch=? and d.kind in ('sale','return','cancel') and d.created>=? group by l.variant",
+      "select v.sku,p.name,coalesce(lv.category,p.category) category,sum((case when d.kind='sale' then 1 else -1 end)*1.0*l.qty/coalesce(pd.scale,1)) units,sum((case when d.kind='sale' then 1 else -1 end)*coalesce(lv.extended_cost,l.cost*l.qty)) cost,sum((case when d.kind='sale' then 1 else -1 end)*l.amount) gross from lines l left join line_values lv on lv.t=l.t and lv.doc=l.doc and lv.variant=l.variant join docs d on l.t=d.t and l.doc=d.id join variants v on v.id=l.variant and v.t=l.t join products p on p.id=v.product and p.t=v.t left join product_details pd on pd.t=p.t and pd.product=p.id where d.t=? and d.branch=? and d.kind in ('sale','return','cancel') and d.created>=? and d.created<? group by l.variant,coalesce(lv.category,p.category)",
       u.t,
       b,
-      from,
+      from ? dateBoundary(from) : "",
+      dateBoundary(to, true),
     );
     return json(data);
   }
@@ -204,10 +352,26 @@ async function handle(r: Request, e: Env) {
   if (path.startsWith("/api/invoice/")) {
     const d = await invoice(e, u.t, path.split("/")[3]);
     await branch(e, u, d.branch);
-    if (!["sale", "return", "cancel", "customer-payment"].includes(d.kind))
+    if (
+      ![
+        "sale",
+        "return",
+        "cancel",
+        "customer-payment",
+        "customer-payment-reversal",
+      ].includes(d.kind)
+    )
       permit(u, "owner", "manager");
     if (m === "GET") {
       const fmt = url.searchParams.get("format");
+      if (u.role === "cashier" && !fmt) {
+        for (const item of d.data.items) {
+          delete item.cost;
+          delete item.extended_cost;
+        }
+        delete d.fingerprint;
+        delete d.idem;
+      }
       return fmt ? printDocument(e, d, fmt) : json(d);
     }
     if (m === "POST" && path.endsWith("/share")) {

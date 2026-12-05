@@ -16,13 +16,16 @@ import { post } from "./finance";
 const draft = z.object({
   id: z.uuid().optional(),
   branch: z.uuid(),
+  revision: z.number().int().positive().optional(),
+  interstate: z.boolean().default(false),
+  reference: z.string().trim().max(100).default(""),
   supplier: z.uuid(),
   note: z.string().trim().max(400).default(""),
   lines: z
     .array(
       z.object({
         variant: z.uuid(),
-        qty: z.number().int().min(1).max(100000),
+        qty: z.number().positive().max(100000),
         cost: z.number().int().min(0).max(1e9),
       }),
     )
@@ -69,31 +72,36 @@ export async function savePurchaseDraft(e: Env, u: User, body: unknown) {
     )
       fail("Unknown product size");
   const recordId = d.id ?? id();
+  let revision = 1;
   if (d.id) {
     const prior = await one(
       e,
-      "select status,branch from purchase_drafts where t=? and id=?",
+      "select status,branch,revision from purchase_drafts where t=? and id=?",
       u.t,
       d.id,
     );
     if (!prior || prior.branch !== d.branch)
       fail("Purchase draft unavailable", 404);
+    revision = d.revision ?? prior.revision;
     if (prior.status !== "draft") fail("Validated purchases cannot be edited");
   }
   await e.DB.batch([
     d.id
       ? sql(
           e,
-          "update purchase_drafts set supplier=?,lines=?,note=?,updated=CURRENT_TIMESTAMP where t=? and id=? and status='draft'",
+          "update purchase_drafts set supplier=?,lines=?,note=?,reference=?,interstate=?,revision=revision+1,updated=CURRENT_TIMESTAMP where t=? and id=? and status='draft' and revision=?",
           d.supplier,
           JSON.stringify(d.lines),
           d.note,
+          d.reference,
+          +d.interstate,
           u.t,
           recordId,
+          revision,
         )
       : sql(
           e,
-          "insert into purchase_drafts(t,id,branch,supplier,lines,note,idem) values(?,?,?,?,?,?,?)",
+          "insert into purchase_drafts(t,id,branch,supplier,lines,note,idem,reference,interstate) values(?,?,?,?,?,?,?,?,?)",
           u.t,
           recordId,
           d.branch,
@@ -101,7 +109,11 @@ export async function savePurchaseDraft(e: Env, u: User, body: unknown) {
           JSON.stringify(d.lines),
           d.note,
           id(),
+          d.reference,
+          +d.interstate,
         ),
+    sql(e, "insert into checks values(changes()=1)"),
+    sql(e, "delete from checks"),
     audit(
       e,
       u,
@@ -109,7 +121,7 @@ export async function savePurchaseDraft(e: Env, u: User, body: unknown) {
       recordId,
     ),
   ]);
-  return { id: recordId };
+  return { id: recordId, revision: d.id ? revision + 1 : 1 };
 }
 
 export async function validatePurchaseDraft(e: Env, u: User, recordId: string) {
@@ -123,23 +135,45 @@ export async function validatePurchaseDraft(e: Env, u: User, recordId: string) {
   if (!d) fail("Purchase draft unavailable", 404);
   await branch(e, u, d.branch);
   if (d.status === "validated") return { id: d.doc };
-  const saved = await post(e, u, {
-    kind: "receive",
-    key: d.idem,
-    branch: d.branch,
-    party: d.supplier,
-    lines: JSON.parse(d.lines),
-    note: d.note,
-  });
-  await e.DB.batch([
-    sql(
+  const statements: D1PreparedStatement[] = [];
+  try {
+    const saved = await post(
       e,
-      "update purchase_drafts set status='validated',doc=?,updated=CURRENT_TIMESTAMP where t=? and id=? and status='draft'",
-      saved.id,
+      u,
+      {
+        kind: "receive",
+        interstate: !!d.interstate,
+        key: d.idem,
+        branch: d.branch,
+        party: d.supplier,
+        lines: JSON.parse(d.lines),
+        note: [d.reference, d.note].filter(Boolean).join(" · ").slice(0, 400),
+      },
+      statements,
+    );
+    statements.push(
+      sql(
+        e,
+        "update purchase_drafts set status='validated',doc=?,updated=CURRENT_TIMESTAMP where t=? and id=? and revision=? and status='draft'",
+        saved.id,
+        u.t,
+        recordId,
+        d.revision,
+      ),
+      sql(e, "insert into checks values(changes()=1)"),
+      sql(e, "delete from checks"),
+      audit(e, u, "validated purchase draft", recordId),
+    );
+    await e.DB.batch(statements);
+    return { id: saved.id };
+  } catch (err) {
+    const committed = await one(
+      e,
+      "select doc from purchase_drafts where t=? and id=? and status='validated'",
       u.t,
       recordId,
-    ),
-    audit(e, u, "validated purchase draft", recordId),
-  ]);
-  return saved;
+    );
+    if (committed) return { id: committed.doc };
+    throw err;
+  }
 }
