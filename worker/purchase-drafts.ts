@@ -5,6 +5,7 @@ import {
   audit,
   branch,
   fail,
+  digest,
   id,
   one,
   permit,
@@ -15,6 +16,7 @@ import { post } from "./finance";
 
 const draft = z.object({
   id: z.uuid().optional(),
+  creationKey: z.uuid().optional(),
   branch: z.uuid(),
   revision: z.number().int().positive().optional(),
   interstate: z.boolean().default(false),
@@ -73,7 +75,23 @@ export async function savePurchaseDraft(e: Env, u: User, body: unknown) {
       ))
     )
       fail("Unknown product size");
-  const recordId = d.id ?? id();
+  const recordId = d.id ?? d.creationKey ?? id();
+  const creationFingerprint =
+    !d.id && d.creationKey ? await digest(JSON.stringify([u.id, d])) : null;
+  async function replay() {
+    if (!creationFingerprint) return null;
+    const saved = await one(
+      e,
+      "select creation_fingerprint from purchase_drafts where t=? and id=?",
+      u.t,
+      recordId,
+    );
+    if (saved && creationFingerprint !== saved.creation_fingerprint)
+      fail("Draft key already used for different details", 409);
+    return saved ? { id: recordId, revision: 1 } : null;
+  }
+  const previous = await replay();
+  if (previous) return previous;
   let revision = 1;
   if (d.id) {
     const prior = await one(
@@ -87,46 +105,53 @@ export async function savePurchaseDraft(e: Env, u: User, body: unknown) {
     revision = d.revision ?? prior.revision;
     if (prior.status !== "draft") fail("Validated purchases cannot be edited");
   }
-  await e.DB.batch([
-    d.id
-      ? sql(
-          e,
-          "update purchase_drafts set additional_cost=?,invoice_date=?,supplier=?,lines=?,note=?,reference=?,interstate=?,revision=revision+1,updated=CURRENT_TIMESTAMP where t=? and id=? and status='draft' and revision=?",
-          d.additional_cost,
-          d.invoice_date,
-          d.supplier,
-          JSON.stringify(d.lines),
-          d.note,
-          d.reference,
-          +d.interstate,
-          u.t,
-          recordId,
-          revision,
-        )
-      : sql(
-          e,
-          "insert into purchase_drafts(t,id,branch,additional_cost,invoice_date,supplier,lines,note,idem,reference,interstate) values(?,?,?,?,?,?,?,?,?,?,?)",
-          u.t,
-          recordId,
-          d.branch,
-          d.additional_cost,
-          d.invoice_date,
-          d.supplier,
-          JSON.stringify(d.lines),
-          d.note,
-          id(),
-          d.reference,
-          +d.interstate,
-        ),
-    sql(e, "insert into checks values(changes()=1)"),
-    sql(e, "delete from checks"),
-    audit(
-      e,
-      u,
-      d.id ? "edited purchase draft" : "saved purchase draft",
-      recordId,
-    ),
-  ]);
+  try {
+    await e.DB.batch([
+      d.id
+        ? sql(
+            e,
+            "update purchase_drafts set additional_cost=?,invoice_date=?,supplier=?,lines=?,note=?,reference=?,interstate=?,revision=revision+1,updated=CURRENT_TIMESTAMP where t=? and id=? and status='draft' and revision=?",
+            d.additional_cost,
+            d.invoice_date,
+            d.supplier,
+            JSON.stringify(d.lines),
+            d.note,
+            d.reference,
+            +d.interstate,
+            u.t,
+            recordId,
+            revision,
+          )
+        : sql(
+            e,
+            "insert into purchase_drafts(t,id,branch,additional_cost,invoice_date,supplier,lines,note,idem,reference,interstate,creation_fingerprint) values(?,?,?,?,?,?,?,?,?,?,?,?)",
+            u.t,
+            recordId,
+            d.branch,
+            d.additional_cost,
+            d.invoice_date,
+            d.supplier,
+            JSON.stringify(d.lines),
+            d.note,
+            id(),
+            d.reference,
+            +d.interstate,
+            creationFingerprint,
+          ),
+      sql(e, "insert into checks values(changes()=1)"),
+      sql(e, "delete from checks"),
+      audit(
+        e,
+        u,
+        d.id ? "edited purchase draft" : "saved purchase draft",
+        recordId,
+      ),
+    ]);
+  } catch (e) {
+    const saved = await replay();
+    if (saved) return saved;
+    throw e;
+  }
   return { id: recordId, revision: d.id ? revision + 1 : 1 };
 }
 

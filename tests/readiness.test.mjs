@@ -341,13 +341,20 @@ test("supplier charges reconcile to inventory and reversals, and imported archiv
     qty: 1,
     cost: 100 * (i + 1),
   }));
-  const draft = await api("purchase-drafts", {
+  const draftPayload = {
+    creationKey: key(),
     branch,
     supplier,
     lines,
     reference: "TEST-FREIGHT",
     additional_cost: 50,
-  });
+  };
+  const [draft, replay] = await Promise.all([
+    api("purchase-drafts", draftPayload),
+    api("purchase-drafts", draftPayload),
+  ]);
+  assert.deepEqual(replay, draft);
+  await api("purchase-drafts", { ...draftPayload, additional_cost: 51 }, 409);
   const receipt = await api("purchase-drafts/" + draft.id + "/validate", {});
   const state = await api("state");
   assert.deepEqual(

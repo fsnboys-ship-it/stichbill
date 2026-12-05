@@ -11,6 +11,7 @@ export function PurchaseEntry({
   s: State;
   reload: () => Promise<void>;
 }) {
+  const [creationKey, setCreationKey] = useState(() => crypto.randomUUID());
   const [drafts, setDrafts] = useState<Row[]>([]),
     [interstate, setInterstate] = useState(false),
     [extra, setExtra] = useState(0),
@@ -47,6 +48,7 @@ export function PurchaseEntry({
     setCost((s.products.find((p) => p.id === id)?.cost ?? 0) / 100);
   };
   const clear = () => {
+    setCreationKey(crypto.randomUUID());
     setRecord("");
     setExtra(0);
     setInvoiceDate(businessDay());
@@ -86,6 +88,7 @@ export function PurchaseEntry({
   const save = async () => {
     const result = await api("purchase-drafts", {
       id: record || undefined,
+      creationKey: record ? undefined : creationKey,
       branch: s.branch,
       supplier,
       revision,
