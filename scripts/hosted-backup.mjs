@@ -49,12 +49,49 @@ function wrangler(...args) {
     env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
   });
 }
-const check =
-  "select (select count(*) from tenants) tenants,(select count(*) from docs) documents,(select coalesce(sum(total),0) from docs) signed_totals,(select count(*) from lines) lines,(select coalesce(sum(qty),0) from stock) stock_units,(select coalesce(sum(amount),0) from payments) payments,(select coalesce(sum(amount),0) from outgoings where not voided) spending,(select coalesce(sum(length(bytes)),0) from files) image_bytes";
+const baseCheck =
+  "select (select count(*) from tenants) tenants,(select count(*) from docs) documents,(select coalesce(sum(total),0) from docs) signed_totals,(select count(*) from lines) lines,(select coalesce(sum(qty),0) from stock) stock_units,(select coalesce(sum(amount),0) from payments) payments,(select coalesce(sum(amount),0) from outgoings where not voided) spending,(select coalesce(sum(length(bytes)),0) from files) image_bytes,(select coalesce(sum(credit),0) from docs) outstanding";
 function query(q) {
   return JSON.parse(
     wrangler("execute", target, "--remote", "--command", q, "--json"),
   )[0].results;
+}
+function verifySnapshot(clear) {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec("begin;pragma defer_foreign_keys=on;");
+    db.exec(clear.toString());
+    db.exec("commit");
+    let check = baseCheck;
+    for (const [table, expression, alias] of [
+      ["expense_receipts", "length(bytes)", "receipt_bytes"],
+      ["stock_values", "value", "inventory_value"],
+      ["wallet", "delta", "wallet_balance"],
+    ]) {
+      if (
+        db
+          .prepare("select 1 from sqlite_master where type='table' and name=?")
+          .get(table)
+      ) {
+        check +=
+          ", (select coalesce(sum(" +
+          expression +
+          "),0) from " +
+          table +
+          ") " +
+          alias;
+      }
+    }
+    const expected = db.prepare(check).get();
+    if (
+      db.prepare("pragma foreign_key_check").all().length ||
+      db.prepare("pragma integrity_check").get().integrity_check !== "ok"
+    )
+      throw Error("Snapshot integrity check failed");
+    return { check, expected };
+  } finally {
+    db.close();
+  }
 }
 try {
   if (command === "export") {
@@ -69,6 +106,7 @@ try {
     const clear = readFileSync(dump),
       nonce = randomBytes(12),
       cipher = createCipheriv("aes-256-gcm", secret, nonce);
+    verifySnapshot(clear);
     const encrypted = Buffer.concat([cipher.update(clear), cipher.final()]);
     writeFileSync(
       archive,
@@ -96,16 +134,7 @@ try {
       decrypt.final(),
     ]);
     // Compare against the exact exported snapshot, even if production has moved on.
-    const db = new DatabaseSync(":memory:");
-    db.exec("begin;pragma defer_foreign_keys=on;");
-    db.exec(clear.toString());
-    db.exec("commit");
-    const expected = db.prepare(check).get();
-    if (
-      db.prepare("pragma foreign_key_check").all().length ||
-      db.prepare("pragma integrity_check").get().integrity_check !== "ok"
-    )
-      throw Error("Snapshot integrity check failed");
+    const { check, expected } = verifySnapshot(clear);
     if (
       query(
         "select name from sqlite_master where type='table' and name not like 'sqlite_%' and name not like '_cf_%'",
@@ -124,7 +153,6 @@ try {
       "Verified restored document, stock, ledger and image controls. Snapshot SHA-256",
       createHash("sha256").update(clear).digest("hex"),
     );
-    db.close();
   }
 } finally {
   rmSync(dir, { recursive: true, force: true });

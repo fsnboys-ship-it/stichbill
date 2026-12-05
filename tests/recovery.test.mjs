@@ -102,9 +102,23 @@ test("encrypted Wrangler D1 export restores into a separate empty local D1 and r
       "--config",
       config,
       "--command",
-      "insert into tenants(id,name,expires) values('fixture','Private sample business',1000)",
+      `insert into tenants(id,name,expires) values('fixture','Private sample business',1000);
+        insert into users values('u','fixture','restore@example.test','Operator','owner','salt','hash',1);
+        insert into shops(t,id,name,address,state,mode,gstin,prefix) values('fixture','s','Shop','','','Unregistered','','SB');
+        insert into branches values('fixture','b','s','Branch');
+        insert into docs(t,id,branch,kind,seq,number,actor,idem,fingerprint,total,base,cgst,sgst,igst,data) values('fixture','sale','b','sale',1,'SB-001','u','k','f',15000,15000,0,0,0,'{"items":[]}');
+        insert into payments values('fixture','sale','cash',15000);
+        insert into files(t,id,content_type,bytes) values('fixture','logo','image/png',X'89504E47');`,
     );
-    run(tool, "export", source, archive);
+    env.STICH_BACKUP_DB = source;
+    env.STICH_BACKUP_DIR = dir;
+    run(resolve("scripts/daily-backup.mjs"));
+    const { readdir, rename } = await import("node:fs/promises");
+    const generated = (await readdir(dir)).find(
+      (f) => f.startsWith(source + "-") && f.endsWith(".sbd1"),
+    );
+    assert.ok(generated);
+    await rename(join(dir, generated), archive);
     assert.ok(
       !(await readFile(archive)).includes(
         Buffer.from("Private sample business"),
