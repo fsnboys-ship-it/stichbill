@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { phoneIdentity, phoneSpellings } from "../shared/customer-phone";
 import {
   type Env,
   type User,
@@ -217,9 +218,44 @@ export async function master(e: Env, u: User, kind: string, body: any) {
         discount_bps: z.number().int().min(0).max(10000).optional(),
         credit_limit: cash.nullable().optional(),
         consent: z.boolean().default(false),
+        reusePhone: z.boolean().default(false),
         id: z.uuid().optional(),
       })
       .parse(body);
+    if (d.reusePhone) {
+      if (d.id || d.kind !== "customer") fail("Use phone lookup for new customers only");
+      if (d.consent && !d.phone) fail("A phone number is required for WhatsApp consent");
+      if (d.phone) {
+        const number = phoneIdentity(d.phone);
+        if (!number) fail("Enter a valid phone number");
+        const spellings = phoneSpellings(number);
+        const [result] = await e.DB.batch([
+          sql(
+            e,
+            `insert into contacts(t,id,kind,name,phone,location,groupname,birthday,anniversary,consent,email)
+             select ?,?,'customer',?,?,'','','','',?,?
+             where not exists(select 1 from contacts where t=? and kind='customer' and phone in (?,?,?))`,
+            t, fresh, d.name, "+" + number, +d.consent, d.email, t, ...spellings,
+          ),
+          sql(
+            e,
+            "insert into audit(t,user,action,entity) select ?,?,'created customer from billing',? where exists(select 1 from contacts where t=? and id=?)",
+            t, u.id, fresh, t, fresh,
+          ),
+          sql(
+            e,
+            "insert into change_history(t,actor,entity,action,before_json,after_json) select ?,?,?,'contact','{}',? where exists(select 1 from contacts where t=? and id=?)",
+            t, u.id, fresh, JSON.stringify({ name: d.name, consent: d.consent }), t, fresh,
+          ),
+        ]);
+        if (result.meta.changes) return { id: fresh };
+        const matches = await rows(
+          e, "select id from contacts where t=? and kind='customer' and phone in (?,?,?) limit 2", t, ...spellings,
+        );
+        if (matches.length !== 1) fail("More than one customer has this phone. Select the correct customer.", 409);
+        return { id: matches[0].id, reused: true };
+      }
+    }
     if (d.id && u.role === "cashier") {
       if (d.kind !== "customer") fail("Access denied", 403);
       const result = await sql(
@@ -290,7 +326,7 @@ export async function master(e: Env, u: User, kind: string, body: any) {
       sku: label,
       barcode: optional.nullable(),
       size: label,
-      colour: label,
+      colour: z.string().trim().max(140).default(""),
       mrp: cash,
       cost: cash,
       price: cash,
@@ -389,7 +425,7 @@ export async function master(e: Env, u: User, kind: string, body: any) {
         sku: label,
         barcode: optional.nullable(),
         size: label,
-        colour: label,
+        colour: z.string().trim().max(140).default(""),
         price: cash,
         cost: cash,
         mrp: cash,

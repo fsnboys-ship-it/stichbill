@@ -117,18 +117,63 @@ test("browser onboarding, offline queue, reconnect, PDF, thermal print and manua
     await scanner.pressSequentially("8901234567890");
     await scanner.press("Enter");
     await expect(
-      page.getByText("Denim jacket · M", { exact: true }),
+      page.locator(".desktop-bill-line").filter({ hasText: "Denim jacket" }),
     ).toBeVisible();
     page.once("dialog", (d) => d.accept("Counter one"));
     await page.getByRole("button", { name: "Hold bill" }).click();
     await expect(
-      page.getByText("Denim jacket · M", { exact: true }),
+      page.locator(".desktop-bill-line").filter({ hasText: "Denim jacket" }),
     ).toHaveCount(0);
     await page.getByRole("button", { name: "Resume Counter one" }).click();
     await expect(
-      page.getByText("Denim jacket · M", { exact: true }),
+      page.locator(".desktop-bill-line").filter({ hasText: "Denim jacket" }),
     ).toBeVisible();
-    await page.getByRole("button", { name: "−", exact: true }).first().click();
+    await page
+      .getByRole("button", { name: "Decrease quantity DEN-M", exact: true })
+      .click();
+    // Wait until the empty cart is durable before reloading offline.
+    await expect
+      .poll(() =>
+        page.evaluate(async () => {
+          const scope = sessionStorage.getItem("stich-scope");
+          if (!scope) return null;
+          const db = await new Promise((resolve, reject) => {
+            const request = indexedDB.open("stich-retail");
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+          });
+          try {
+            const read = (key) =>
+              new Promise((resolve, reject) => {
+                const request = db
+                  .transaction("retail")
+                  .objectStore("retail")
+                  .get(key);
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error);
+              });
+            const slot = scope + "/draft";
+            const draft = await read(slot);
+            const key = await read(
+              scope.split("/").slice(0, 2).join("/") + "/device-key",
+            );
+            if (!draft || !key) return null;
+            const clear = await crypto.subtle.decrypt(
+              {
+                name: "AES-GCM",
+                iv: draft.iv,
+                additionalData: new TextEncoder().encode(slot),
+              },
+              key,
+              draft.bytes,
+            );
+            return JSON.parse(new TextDecoder().decode(clear)).cart.length;
+          } finally {
+            db.close();
+          }
+        }),
+      )
+      .toBe(0);
     await page.evaluate(async () => {
       const reg = await navigator.serviceWorker.ready;
       if (!reg.active) throw Error("Service worker is not active");
@@ -643,6 +688,213 @@ test("shop operator exchanges two sizes and collects the price difference", asyn
       (await api("invoice/" + refund.id)).data.note,
       "Different size",
     );
+  } finally {
+    await browser.close();
+  }
+});
+
+test("desktop billing reuses a phone match, holds safely, then reopens a stocked sale", async () => {
+  assert.ok(["127.0.0.1", "localhost"].includes(new URL(base).hostname));
+  const browser = await chromium.launch({
+    executablePath:
+      process.env.CHROMIUM_PATH ??
+      (existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined),
+    args: ["--no-sandbox"],
+  });
+  try {
+    const ctx = await browser.newContext({
+      viewport: { width: 1365, height: 900 },
+    });
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(12000);
+    const api = async (path, body) => {
+      const r = await ctx.request.fetch(base + "/api/" + path, {
+        method: body ? "POST" : "GET",
+        data: body,
+      });
+      assert.ok(r.ok(), await r.text());
+      return r.json();
+    };
+    const click = (name) =>
+      page.getByRole("button", { name, exact: true }).click();
+    await api("register", {
+      business: "Sample Billing",
+      name: "Test Owner",
+      shop: "Sample Counter",
+      branch: "Sample Branch",
+      email: crypto.randomUUID() + "@example.test",
+      password: crypto.randomUUID(),
+    });
+    const { branch } = await api("state");
+    const salesperson = await api("master/staff", {
+      name: "Test Salesperson",
+      email: crypto.randomUUID() + "@example.test",
+      role: "cashier",
+      password: crypto.randomUUID(),
+      active: true,
+      branches: [branch],
+    });
+    const legacy = await api("master/contact", {
+      kind: "customer",
+      name: "Test Returning",
+      phone: "9876543210",
+    });
+    const duplicate = await api("master/contact", {
+      kind: "customer",
+      name: "Not a replacement",
+      phone: "+919876543210",
+      reusePhone: true,
+      consent: true,
+    });
+    assert.equal(duplicate.id, legacy.id);
+    const [created, repeat] = await Promise.all([
+      api("master/contact", {
+        kind: "customer",
+        name: "New Demo Lookup",
+        phone: "9876543211",
+        reusePhone: true,
+      }),
+      api("master/contact", {
+        kind: "customer",
+        name: "New Demo Lookup",
+        phone: "+919876543211",
+        reusePhone: true,
+      }),
+    ]);
+    assert.equal(created.id, repeat.id);
+    await api("master/product", {
+      name: "Checked shirt",
+      category: "Shirts",
+      department: "Men",
+      variants: [
+        {
+          sku: "DEMO-CHECK-M",
+          barcode: "01234567",
+          size: "M",
+          price: 39900,
+          mrp: 39900,
+          cost: 10000,
+          rate: 0,
+          inclusive: true,
+          low: 2,
+        },
+        {
+          sku: "DEMO-CHECK-L",
+          size: "L",
+          price: 39900,
+          mrp: 39900,
+          cost: 10000,
+          rate: 0,
+          inclusive: true,
+          low: 2,
+        },
+      ],
+    });
+    const seeded = await api("state");
+    assert.equal(
+      seeded.contacts.filter((c) => c.phone.endsWith("9876543210")).length,
+      1,
+    );
+    const contact = seeded.contacts.find((c) => c.id === legacy.id);
+    assert.equal(contact.name, "Test Returning");
+    assert.equal(contact.consent, 0);
+    assert.ok(seeded.products.every((p) => p.colour === ""));
+    await api("doc", {
+      key: crypto.randomUUID(),
+      kind: "opening",
+      branch,
+      lines: seeded.products.map((p) => ({ variant: p.id, qty: 3 })),
+    });
+    await page.goto(base);
+    await click("Create a bill");
+    await expect(
+      page.getByRole("heading", { name: "Customer and salesperson" }),
+    ).toBeVisible();
+    await click("New customer");
+    await page.getByLabel("Name", { exact: true }).fill("Sample No Phone");
+    await click("Save customer");
+    await expect(
+      page.getByRole("option", { name: "Sample No Phone" }),
+    ).toBeAttached();
+    assert.equal(
+      (await api("state")).contacts.find((c) => c.name === "Sample No Phone")
+        .phone,
+      "",
+    );
+    await page.getByLabel("Customer phone lookup").fill("+91 98765 43210");
+    await expect(
+      page.getByRole("combobox", { name: "Customer", exact: true }),
+    ).toHaveValue(legacy.id);
+    await page
+      .getByRole("combobox", { name: "Salesperson", exact: true })
+      .selectOption(salesperson.id);
+    const search = page.getByRole("textbox", { name: "Search products" });
+    await search.fill("01234567");
+    await search.press("Enter");
+    const line = page
+      .locator(".desktop-bill-line")
+      .filter({ hasText: "Checked shirt" });
+    await expect(line).toContainText("Shirts");
+    await expect(line).toContainText("M");
+    await line.press("Enter");
+    await expect(search).toBeFocused();
+    await expect(page.getByText(/^Invoice SB-/)).toHaveCount(0);
+    page.once("dialog", (d) => d.accept("Checked shirt hold"));
+    await click("Hold bill");
+    await expect(line).toHaveCount(0);
+    assert.deepEqual(
+      (await api("state")).products.map((x) => x.stock),
+      [3, 3],
+    );
+    await page.reload();
+    await click("Create a bill");
+    await click("Resume Checked shirt hold");
+    await expect(
+      page.getByRole("combobox", { name: "Customer", exact: true }),
+    ).toHaveValue(legacy.id);
+    await expect(
+      page.getByRole("combobox", { name: "Salesperson", exact: true }),
+    ).toHaveValue(salesperson.id);
+    await page.getByLabel("Cash received ₹").fill("300");
+    await click("Complete sale");
+    await expect(page.getByText(/Cash received is less/)).toBeVisible();
+    await page.getByLabel("Cash received ₹").fill("500");
+    await expect(page.getByText(/Change due/)).toContainText("₹101.00");
+    await click("Complete sale");
+    const receipt = page.getByText(/^Invoice SB-/);
+    await expect(receipt).toBeVisible();
+    const number = (await receipt.innerText()).replace(/^Invoice /, "");
+    await page.reload();
+    await click("Billing");
+    await click("Sales history");
+    await page.getByPlaceholder("Invoice number").fill(number);
+    await page
+      .getByRole("row")
+      .filter({ hasText: number })
+      .getByRole("button", { name: "Open", exact: true })
+      .click();
+    await expect(receipt).toHaveText("Invoice " + number);
+    const a4 = page.getByRole("link", { name: "Print A4", exact: true });
+    const print = await ctx.request.get(
+      new URL(await a4.getAttribute("href"), base).href,
+    );
+    assert.ok(print.ok());
+    assert.match(await print.text(), /Checked shirt/);
+    const posted = await api("state");
+    assert.equal(posted.docs.filter((d) => d.kind === "sale").length, 1);
+    assert.equal(
+      posted.payments.find((p) => p.method === "cash").amount,
+      39900,
+    );
+    await click("Inventory");
+    const inventory = page.getByRole("table").filter({
+      has: page.getByRole("columnheader", { name: "Level", exact: true }),
+    });
+    const m = inventory.getByRole("row").filter({ hasText: "DEMO-CHECK-M" });
+    await expect(m).toContainText("Low");
+    await expect(m.getByRole("cell").nth(2)).toHaveText("2");
+    const l = inventory.getByRole("row").filter({ hasText: "DEMO-CHECK-L" });
+    await expect(l.getByRole("cell").nth(2)).toHaveText("3");
   } finally {
     await browser.close();
   }

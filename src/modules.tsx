@@ -165,7 +165,7 @@ export function Catalogue({ s, reload }: Props) {
               field("sku", "SKU"),
               field("barcode", "Barcode", true),
               field("size", "Sizes (comma separated)"),
-              field("colour", "Colours (comma separated)"),
+              field("colour", "Colours (comma separated)", true),
               num("mrp", "MRP ₹"),
               num("cost", "Purchase price ₹"),
               num("price", "Selling price ₹"),
@@ -209,7 +209,11 @@ export function Catalogue({ s, reload }: Props) {
                 return;
               }
               const sizes = d.size.split(",").map((x: string) => x.trim()),
-                colours = d.colour.split(",").map((x: string) => x.trim());
+                colourNames = d.colour
+                  .split(",")
+                  .map((x: string) => x.trim())
+                  .filter(Boolean),
+                colours = colourNames.length ? colourNames : [""];
               if (d.barcode && sizes.length * colours.length > 1)
                 throw Error(
                   "Use one barcode per variant or leave the barcode blank",
@@ -222,7 +226,7 @@ export function Catalogue({ s, reload }: Props) {
                   sku:
                     sizes.length * colours.length === 1
                       ? d.sku
-                      : [d.sku, size, colour].join("-"),
+                      : [d.sku, size, colour].filter(Boolean).join("-"),
                   rate: paise(d.rate),
                   mrp: paise(d.mrp),
                   cost: paise(d.cost),

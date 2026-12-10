@@ -404,3 +404,83 @@ nav,
   body:has(.barcode-label) .barcode-label, body:has(.barcode-label) .barcode-label * { visibility: visible; }
   .barcode-label { position: absolute; left: 0; top: 0; overflow: visible; }
 }
+
+.bill-quantity { display: contents; }
+
+@media (min-width: 851px) {
+  .desktop-pos {
+    grid-template-columns: minmax(220px, 1fr) minmax(0, 2fr);
+  }
+  .desktop-customer {
+    grid-column: 1 / -1;
+  }
+  .desktop-customer-fields {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: end;
+    gap: 8px 16px;
+  }
+  .desktop-customer-fields label {
+    display: grid;
+    gap: 4px;
+  }
+  .desktop-customer-fields label:nth-of-type(3) {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .desktop-pos .productgrid {
+    max-height: 26rem;
+    overflow: auto;
+  }
+  .bill-column-head, .desktop-bill-line {
+    display: grid;
+    grid-template-columns: 1.5fr minmax(0, 1fr) .65fr minmax(3.75rem, 1fr) minmax(4.75rem, 1.1fr);
+    gap: 8px;
+    align-items: start;
+    overflow-wrap: anywhere;
+  }
+  .bill-column-head {
+    font-weight: 700;
+    font-size: .83rem;
+    padding: .5rem 0;
+    border-bottom: 1px solid #d9ddd3;
+  }
+  .desktop-bill-line > .actions {
+    display: contents;
+  }
+  .desktop-bill-line .bill-quantity {
+    grid-column: 4;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .desktop-bill-line .bill-quantity button {
+    min-width: 1.8rem;
+    padding: 3px 6px;
+  }
+  .desktop-bill-line .bill-pricing {
+    grid-column: 5;
+    min-width: 0;
+  }
+  .desktop-bill-line .bill-sku {
+    display: block;
+    font-weight: 400;
+  }
+  .desktop-bill-line:focus-visible {
+    outline: 2px solid #446248;
+    outline-offset: 3px;
+  }
+  .desktop-bill-summary {
+    border-top: 1px solid #d9ddd3;
+    margin-top: 12px;
+    padding-top: 6px;
+  }
+  .desktop-bill-summary p, .desktop-bill-summary label {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    margin: .35rem 0;
+  }
+}

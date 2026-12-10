@@ -11,6 +11,7 @@ import {
 } from "./lib";
 import { proportional, scaledQuantity } from "../shared/quantity";
 import { quote } from "../worker/pricing";
+import { phoneIdentity } from "../shared/customer-phone";
 import { Form, Panel, field } from "./ui";
 type Cart = {
   variant: string;
@@ -93,6 +94,10 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     [tileLimit, moreTiles] = useState(48),
     [party, pick] = useState(""),
     [customerSearch, searchCustomer] = useState(""),
+    [cashReceived, setCashReceived] = useState(""),
+    [desktop, setDesktop] = useState(
+      () => matchMedia("(min-width: 851px)").matches,
+    ),
     [newCustomer, showNewCustomer] = useState(false),
     [sizeProduct, chooseSize] = useState(""),
     [showCheckout, setShowCheckout] = useState(false),
@@ -107,8 +112,15 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     [queue, setQ] = useState<Row[]>([]),
     [receipt, setReceipt] = useState<Row | null>(null),
     [msg, tell] = useState(""),
+    productSearch = useRef<HTMLInputElement>(null),
     ref = useRef(false),
     task = useTask();
+  useEffect(() => {
+    const media = matchMedia("(min-width: 851px)");
+    const update = () => setDesktop(media.matches);
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
   const variants = s.products.filter(
       (p) => p.active !== 0 && p.style_active !== 0,
     ),
@@ -137,6 +149,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
         pay(d.method);
         split(d.part);
         setTenders(d.tenders ?? {});
+        setCashReceived(d.cashReceived ?? "");
         other(d.second);
       }
       setQ(items ?? []);
@@ -152,6 +165,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
       void store(key + "/draft", {
         cart,
         tenders,
+        cashReceived,
         party,
         seller,
         discount,
@@ -165,6 +179,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     key,
     cart,
     tenders,
+    cashReceived,
     party,
     seller,
     discount,
@@ -225,7 +240,8 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     ...(l.priceOverride !== undefined ? { price: l.priceOverride } : {}),
   }));
   const customer = s.contacts.find((c) => c.id === party);
-  let customerDiscount = 0;
+  let customerDiscount = 0,
+    catalogueSubtotal = 0;
   let prices: ReturnType<typeof quote> = [],
     error = "";
   try {
@@ -240,6 +256,8 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
         l.discount,
       0,
     );
+    catalogueSubtotal =
+      subtotal + detailed.reduce((sum, line) => sum + line.discount, 0);
     customerDiscount = proportional(
       Math.max(0, subtotal),
       customer?.discount_bps ?? 0,
@@ -284,8 +302,47 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
           .toLowerCase()
           .includes(customerSearch.toLowerCase())),
   );
+  const searchPhone = desktop ? phoneIdentity(customerSearch) : null;
+  const phoneMatches = searchPhone
+    ? s.contacts.filter(
+        (c) =>
+          c.kind === "customer" && phoneIdentity(c.phone ?? "") === searchPhone,
+      )
+    : [];
+  const visibleCustomers = phoneMatches.length ? phoneMatches : customers;
+  const inputCash =
+    cashReceived === "" ? total : Math.round(Number(cashReceived) * 100);
+  const subtotalDiscount = prices.reduce((sum, line) => sum + line.discount, 0);
+  const paid =
+    method === "credit"
+      ? 0
+      : method === "mixed"
+        ? Object.values(tenders).reduce((a, b) => a + b, 0)
+        : method === "split" && second === "credit"
+          ? part
+          : total;
+  const received = method === "cash" ? inputCash : paid;
+  function lookupCustomer(value: string) {
+    searchCustomer(value);
+    if (!desktop) return;
+    const key = phoneIdentity(value);
+    const matches = key
+      ? s.contacts.filter(
+          (c) => c.kind === "customer" && phoneIdentity(c.phone ?? "") === key,
+        )
+      : [];
+    pick(matches.length === 1 ? matches[0].id : "");
+  }
   async function checkout() {
     if (!cart.length || error) throw Error("Add an item and check discounts");
+    if (
+      desktop &&
+      method === "cash" &&
+      (!Number.isSafeInteger(inputCash) || inputCash < total)
+    )
+      throw Error(
+        "Cash received is less than the total. Check payment or choose another payment method.",
+      );
     if (
       (method === "credit" ||
         (method === "split" && second === "credit" && total > part)) &&
@@ -354,16 +411,79 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     pick("");
     split(0);
     setTenders({});
+    setCashReceived("");
+    searchCustomer("");
     setReceipt(null);
     setShowCheckout(false);
-    tell("Saved on this device. An invoice number appears after confirmation.");
+    tell("Pending sync. An invoice number appears after confirmation.");
     await sync();
   }
+  const customerControls = (
+    <div className={desktop ? "desktop-customer-fields" : undefined}>
+      <label>
+        {desktop ? "Customer phone lookup" : "Search customers"}
+        <input
+          value={customerSearch}
+          onChange={(e) => lookupCustomer(e.target.value)}
+          placeholder={
+            desktop ? "Phone number or customer name" : "Name, phone or email"
+          }
+        />
+      </label>
+      <label>
+        Customer
+        <select
+          value={party}
+          onChange={(e) => {
+            pick(e.target.value);
+            searchCustomer("");
+          }}
+        >
+          <option value="">Walk-in customer</option>
+          {visibleCustomers.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button type="button" onClick={() => showNewCustomer(true)}>
+        New customer
+      </button>
+      {desktop && phoneMatches.length > 1 && (
+        <p role="status">
+          More than one customer has this number. Choose the correct customer.
+        </p>
+      )}
+      {desktop && phoneMatches.length === 1 && !!party && (
+        <p role="status">Existing customer selected.</p>
+      )}
+      {party && <p>{customer?.phone}</p>}
+      <label>
+        Salesperson
+        <select value={seller} onChange={(e) => chooseSeller(e.target.value)}>
+          {(s.salespeople ?? [{ id: s.user.id, name: s.user.name }]).map(
+            (p) => (
+              <option value={p.id} key={p.id}>
+                {p.name}
+              </option>
+            ),
+          )}
+        </select>
+      </label>
+    </div>
+  );
   return (
     <>
-      <div className="pos">
+      <div className={"pos" + (desktop ? " desktop-pos" : "")}>
+        {desktop && (
+          <div className="desktop-customer">
+            <Panel title="Customer and salesperson">{customerControls}</Panel>
+          </div>
+        )}
         <Panel title="Choose products">
           <input
+            ref={productSearch}
             aria-label="Search products"
             placeholder="Search product, SKU or scan barcode"
             value={query}
@@ -398,8 +518,8 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                   <strong>{p.name}</strong>
                   <span>
                     {group.length === 1
-                      ? p.size + " · " + p.colour
-                      : group.length + " sizes / colours"}
+                      ? [p.size, p.colour].filter(Boolean).join(" · ")
+                      : group.length + " size options"}
                   </span>
                   <b>{money(p.price)}</b>
                   <small>{stock} in stock</small>
@@ -433,44 +553,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
             >
               Back to products
             </button>
-            <label>
-              Search customers
-              <input
-                value={customerSearch}
-                onChange={(e) => searchCustomer(e.target.value)}
-                placeholder="Name, phone or email"
-              />
-            </label>
-            <label>
-              Customer
-              <select value={party} onChange={(e) => pick(e.target.value)}>
-                <option value="">Walk-in customer</option>
-                {customers.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button type="button" onClick={() => showNewCustomer(true)}>
-              New customer
-            </button>
-            {party && <p>{s.contacts.find((p) => p.id === party)?.phone}</p>}
-            <label>
-              Salesperson
-              <select
-                value={seller}
-                onChange={(e) => chooseSeller(e.target.value)}
-              >
-                {(s.salespeople ?? [{ id: s.user.id, name: s.user.name }]).map(
-                  (p) => (
-                    <option value={p.id} key={p.id}>
-                      {p.name}
-                    </option>
-                  ),
-                )}
-              </select>
-            </label>
+            {!desktop && customerControls}
             <div className="actions">
               <button
                 disabled={!cart.length}
@@ -493,6 +576,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                           inter,
                           seller,
                           tenders,
+                          cashReceived,
                         },
                       ]),
                     );
@@ -501,6 +585,8 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                     disc(0);
                     split(0);
                     setTenders({});
+                    setCashReceived("");
+                    searchCustomer("");
                     pay("cash");
                   })
                 }
@@ -521,7 +607,8 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                       other(h.second);
                       interstate(h.inter);
                       chooseSeller(h.seller);
-                      setTenders(h.tenders);
+                      setTenders(h.tenders ?? {});
+                      setCashReceived(h.cashReceived ?? "");
                       setHeld(
                         await queueUpdate(key + "/held", (list) =>
                           list.filter((v) => v.id !== h.id),
@@ -534,35 +621,81 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                 </button>
               ))}
             </div>
+            {desktop && !!detailed.length && (
+              <div className="bill-column-head" aria-hidden="true">
+                <span>Product</span>
+                <span>Category</span>
+                <span>Size</span>
+                <span>Qty</span>
+                <span>Price / discounts</span>
+              </div>
+            )}
             {detailed.map((l) => (
-              <div className="cartline" key={l.variant}>
+              <div
+                className={"cartline" + (desktop ? " desktop-bill-line" : "")}
+                key={l.variant}
+                tabIndex={desktop ? 0 : undefined}
+                onKeyDown={(ev) => {
+                  if (
+                    desktop &&
+                    ev.key === "Enter" &&
+                    !(ev.target instanceof HTMLButtonElement)
+                  ) {
+                    ev.preventDefault();
+                    productSearch.current?.focus();
+                  }
+                }}
+              >
                 <strong>
-                  {l.name} · {l.size}
+                  {l.name}
+                  {!desktop && " · " + l.size}
+                  {desktop && <small className="bill-sku">{l.sku}</small>}
                 </strong>
+                {desktop && (
+                  <>
+                    <span>{l.category}</span>
+                    <span>{l.size}</span>
+                  </>
+                )}
                 <div className="actions">
-                  <button onClick={() => change(l.variant, -1)}>−</button>
-                  {(l.scale ?? 1) > 1 ? (
-                    <input
-                      aria-label={"Quantity " + l.sku}
-                      type="number"
-                      step={1 / l.scale}
-                      min={1 / l.scale}
-                      value={l.qty}
-                      onChange={(e) =>
-                        setCart((c) =>
-                          c.map((i) =>
-                            i.variant === l.variant
-                              ? { ...i, qty: Number(e.target.value) }
-                              : i,
-                          ),
-                        )
-                      }
-                    />
-                  ) : (
-                    l.qty
-                  )}
-                  <button onClick={() => change(l.variant, 1)}>+</button>
-                  <div>
+                  <div className="bill-quantity">
+                    <button
+                      aria-label={"Decrease quantity " + l.sku}
+                      onClick={() => change(l.variant, -1)}
+                    >
+                      −
+                    </button>
+                    {(l.scale ?? 1) > 1 ? (
+                      <input
+                        aria-label={"Quantity " + l.sku}
+                        type="number"
+                        step={1 / l.scale}
+                        min={1 / l.scale}
+                        value={l.qty}
+                        onChange={(e) =>
+                          setCart((c) =>
+                            c.map((i) =>
+                              i.variant === l.variant
+                                ? { ...i, qty: Number(e.target.value) }
+                                : i,
+                            ),
+                          )
+                        }
+                      />
+                    ) : (
+                      l.qty
+                    )}
+                    <button
+                      aria-label={"Increase quantity " + l.sku}
+                      onClick={() => change(l.variant, 1)}
+                    >
+                      +
+                    </button>
+                  </div>
+                  <div className="bill-pricing">
+                    {desktop && s.user.role === "cashier" && (
+                      <span>{money(l.price)}</span>
+                    )}
                     {s.user.role !== "cashier" && (
                       <span>
                         Unit price ₹{" "}
@@ -615,6 +748,14 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                 </div>
               </div>
             ))}
+            {desktop && !!detailed.length && (
+              <button
+                type="button"
+                onClick={() => productSearch.current?.focus()}
+              >
+                Add next product
+              </button>
+            )}
             <label>
               Bill discount ₹
               <input
@@ -727,6 +868,57 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                 </label>
               </>
             )}
+            {desktop && (
+              <div className="desktop-bill-summary">
+                <p>
+                  Subtotal <strong>{money(catalogueSubtotal)}</strong>
+                </p>
+                <p>
+                  Discount <strong>{money(subtotalDiscount)}</strong>
+                </p>
+                {s.shop.mode === "Regular" && (
+                  <p>
+                    GST in total{" "}
+                    <strong>
+                      {money(
+                        prices.reduce(
+                          (sum, line) =>
+                            sum + line.cgst + line.sgst + line.igst,
+                          0,
+                        ),
+                      )}
+                    </strong>
+                  </p>
+                )}
+                {method === "cash" && (
+                  <label>
+                    Cash received ₹
+                    <input
+                      type="number"
+                      min="0"
+                      step=".01"
+                      placeholder={(total / 100).toFixed(2)}
+                      value={cashReceived}
+                      onChange={(ev) => setCashReceived(ev.target.value)}
+                    />
+                  </label>
+                )}
+                <p>
+                  {method === "cash" ? "Cash received" : "Payment applied"}{" "}
+                  <strong>{money(received)}</strong>
+                </p>
+                {method === "cash" && (
+                  <p>
+                    Change due{" "}
+                    <strong>{money(Math.max(0, received - total))}</strong>
+                  </p>
+                )}
+                <p>
+                  Balance due{" "}
+                  <strong>{money(Math.max(0, total - received))}</strong>
+                </p>
+              </div>
+            )}
             <div className="total">
               Total <strong>{money(total)}</strong>
             </div>
@@ -753,7 +945,8 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                     chooseSize("");
                   }}
                 >
-                  {p.size} · {p.colour} · {p.stock} left
+                  {[p.size, p.colour].filter(Boolean).join(" · ")} · {p.stock}{" "}
+                  left
                 </button>
               ))}
             </div>
@@ -767,7 +960,19 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
             <Form
               fields={[
                 field("name", "Name"),
-                field("phone", "Phone with country code", true),
+                {
+                  ...field("phone", "Phone with country code", true),
+                  value: desktop && searchPhone ? "+" + searchPhone : "",
+                },
+                ...(desktop
+                  ? [
+                      {
+                        name: "consent",
+                        title: "Customer agreed to WhatsApp messages",
+                        type: "checkbox",
+                      },
+                    ]
+                  : []),
                 {
                   name: "email",
                   title: "Email",
@@ -777,15 +982,34 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
               ]}
               action="Save customer"
               submit={async (d) => {
+                const typedPhone =
+                  typeof d.phone === "string" ? d.phone.trim() : "";
+                const identity = desktop ? phoneIdentity(typedPhone) : null;
+                if (desktop && typedPhone && !identity)
+                  throw Error("Enter a valid phone number, or leave it blank.");
                 const saved = await api("master/contact", {
                   ...d,
+                  ...(desktop
+                    ? {
+                        phone: identity ? "+" + identity : "",
+                        reusePhone: true,
+                      }
+                    : {}),
                   kind: "customer",
                 });
                 await reload();
                 pick(saved.id);
+                searchCustomer("");
                 showNewCustomer(false);
               }}
-            />
+            >
+              {desktop && (
+                <small>
+                  Leave the phone blank if they prefer not to share it. WhatsApp
+                  permission is optional.
+                </small>
+              )}
+            </Form>
             <button onClick={() => showNewCustomer(false)}>Cancel</button>
           </Panel>
         </div>
@@ -793,7 +1017,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
       {receipt && <Receipt doc={receipt} />}{" "}
       {queue.map((i) => (
         <Panel key={i.body.key} title="Pending sale">
-          <p>{i.problem ?? "Waiting for server confirmation"}</p>
+          <p>{i.problem ?? "Pending sync: waiting for server confirmation"}</p>
           <button
             onClick={() =>
               task.run(async () => {

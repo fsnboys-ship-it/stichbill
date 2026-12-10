@@ -171,7 +171,8 @@ export function PurchaseEntry({
               <option value="">Choose product</option>
               {s.products.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.name} · {p.size} / {p.colour} · {p.sku}
+                  {p.name} · {[p.size, p.colour].filter(Boolean).join(" / ")} ·{" "}
+                  {p.sku}
                 </option>
               ))}
             </select>
@@ -229,7 +230,7 @@ export function PurchaseEntry({
             const p = s.products.find((x) => x.id === line.variant);
             return [
               p?.name ?? "Product",
-              (p?.size ?? "") + " / " + (p?.colour ?? ""),
+              [p?.size, p?.colour].filter(Boolean).join(" / "),
               line.qty,
               money(line.cost),
               money(line.cost * line.qty),

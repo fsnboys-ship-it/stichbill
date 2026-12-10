@@ -25,7 +25,7 @@ const style = z.object({
         sku: text,
         barcode: z.string().nullable(),
         size: text,
-        colour: text,
+        colour: z.string().trim().max(140).default(""),
         mrp: amount,
         cost: amount,
         price: amount,
