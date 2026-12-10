@@ -23,6 +23,7 @@ import {
 import { exchange, post } from "./finance";
 import { master, state } from "./master";
 import { invoice, printDocument } from "./invoice";
+import { getPrintingSettings, setPrintingSettings } from "./printing";
 import { campaign, dispatch, webhook } from "./messages";
 import {
   spendingPage,
@@ -136,6 +137,12 @@ async function handle(r: Request, e: Env) {
       ),
     );
   if (u.role === "staff") fail("Read-only stock access", 403);
+  if (path === "/api/printing-settings" && m === "GET")
+    return json(
+      await getPrintingSettings(e, u, url.searchParams.get("branch")),
+    );
+  if (path === "/api/printing-settings" && m === "POST")
+    return json(await setPrintingSettings(e, u, await r.json()));
   if (path.startsWith("/api/product-history/") && m === "GET") {
     permit(u, "owner", "manager");
     const variant = z.uuid().parse(path.slice("/api/product-history/".length));

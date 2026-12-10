@@ -23,6 +23,8 @@ Open the localhost address printed by Wrangler. Choose **Create a business accou
 4. Select cash, UPI, card, credit or split, check the amount and choose **Complete sale**. A confirmed sale displays its invoice number. Use **Print A4**, **Print Thermal**, **Download PDF** or **Share invoice**. **Billing → Sales history** reopens past invoices.
 5. Set GST registration, GSTIN, state, address, prefix and footer in **Settings → Business** before issuing taxable invoices. Configure the applicable HSN, rate and inclusive/exclusive price for each variant. Cashiers select interstate supply at checkout. Totals use integer paise and GST rates use basis points internally. The UI accepts rupees and percentages.
 
+For thermal receipts, an owner or assigned manager can use **Settings → Printing** to choose the selected branch's paper width (58 or 80 mm), number of copies per sale (1 to 3) and whether to include the invoice's shop logo. Defaults are 80 mm, one copy and logo on. Select the same roll width in the printer driver and leave the print dialog's copies at one if the app already prepared multiple copies. A4 and invoice PDF output are unchanged.
+
 ## Daily operation
 
 - **Expenses** records branch costs such as rent and transport. **Payroll** lets the owner set each staff member's monthly salary and records payments already made for a staff member and month. Both show a monthly total, history and CSV export. An incorrect entry can be voided; it remains in the audit trail. Payroll is owner-only. These screens record payments and do not calculate attendance, deductions or statutory payroll.

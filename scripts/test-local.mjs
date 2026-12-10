@@ -73,6 +73,7 @@ try {
     "tests/readiness.test.mjs",
     "tests/extra.test.mjs",
     "tests/recovery.test.mjs",
+    "tests/printing.test.mjs",
   ]);
 } finally {
   if (server) {

@@ -21,6 +21,7 @@ import { Spending } from "./spending";
 import { ProductFlow } from "./product-flow";
 import { PurchaseHistory } from "./purchase-history";
 import { PurchaseEntry } from "./purchase-entry";
+import { Printing } from "./printing";
 import {
   Business,
   Catalogue,
@@ -275,7 +276,7 @@ function App() {
       ...(owner ? ["Payroll"] : []),
       ...(lead ? ["Inventory"] : []),
       "Customers",
-      ...(owner ? ["Settings"] : []),
+      ...(lead ? ["Settings"] : []),
     ],
     props = { s, reload: () => refresh(s.branch) };
   const tabs: Record<string, string[]> = {
@@ -294,7 +295,9 @@ function App() {
     ],
     Inventory: ["Stock", "Products", "Product flow"],
     Customers: ["Customer list", "Payments"],
-    Settings: ["Business", "Staff", "WhatsApp"],
+    Settings: owner
+      ? ["Business", "Staff", "WhatsApp", "Printing"]
+      : ["Printing"],
   };
   const selected = tabs[screen]?.includes(tab) ? tab : tabs[screen]?.[0];
   const open = (name: string, nextTab = "") => {
@@ -492,6 +495,8 @@ function App() {
             <ProductFlow s={s} />
           ) : screen === "Inventory" ? (
             <Inventory {...props} />
+          ) : screen === "Settings" && selected === "Printing" ? (
+            <Printing branch={s.branch} />
           ) : screen === "Settings" && selected === "Business" ? (
             <Business {...props} />
           ) : screen === "Settings" && selected === "Staff" ? (

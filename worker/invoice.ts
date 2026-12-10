@@ -1,6 +1,7 @@
 import { businessDay } from "../shared/business-date";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { type Env, rows, one, fail } from "./core";
+import { branchPrintingSettings } from "./printing";
 export async function invoice(e: Env, t: string, id: string) {
   const doc = await one(e, "select * from docs where t=? and id=?", t, id);
   if (!doc) fail("Document unavailable", 404);
@@ -141,9 +142,17 @@ export async function printDocument(
   d: Record<string, any>,
   format: string,
 ) {
+  const printing =
+    format === "thermal"
+      ? await branchPrintingSettings(e, d.t, d.branch)
+      : null;
   const key = d.data.shop.logo;
   let logo = "";
-  if (typeof key === "string" && /^[\w-]{36}$/.test(key)) {
+  if (
+    (!printing || printing.showLogo) &&
+    typeof key === "string" &&
+    /^[\w-]{36}$/.test(key)
+  ) {
     const f = await one(
       e,
       "select content_type,bytes from files where t=? and id=?",
@@ -160,7 +169,6 @@ export async function printDocument(
   }
   if (format === "pdf") return renderPDF(d, logo);
   const { shop, contact, items, originalNumber, note } = d.data,
-    thermal = format === "thermal",
     title =
       d.kind === "sale"
         ? shop.mode === "Regular"
@@ -176,14 +184,8 @@ export async function printDocument(
   const h = escape,
     summary = (name: string, n: number) =>
       "<div><span>" + name + "</span><b>" + money(n) + "</b></div>";
-  const html =
-    '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' +
-    h(d.number) +
-    "</title><style>@page{" +
-    (thermal ? "margin:3mm" : "size:A4;margin:15mm") +
-    "}*{box-sizing:border-box}body{font:14px system-ui;color:#19342d;margin:24px auto;padding:12px;max-width:" +
-    (thermal ? "74mm" : "780px") +
-    '}header{border-bottom:3px solid #244c40;padding-bottom:12px}h1,h2,p{margin:6px 0}small{color:#485d53}img{max-height:64px;max-width:160px}table{border-collapse:collapse;width:100%;margin:18px 0}td,th{padding:8px 3px;text-align:right;border-bottom:1px solid #ddd}td:first-child,th:first-child{text-align:left}tr{break-inside:avoid}section{margin:18px 0}.totals>div{display:flex;justify-content:space-between;margin:4px 0}button{padding:9px 14px}footer{border-top:1px solid #aaa;padding-top:12px}@media print{button{display:none}body{margin:0;padding:0}}</style><button onclick="window.print()">Print invoice</button><header>' +
+  const content =
+    "<header>" +
     (logo ? '<img alt="" src="' + logo + '">' : "") +
     "<h1>" +
     h(shop.name) +
@@ -253,7 +255,32 @@ export async function printDocument(
     h(note) +
     " " +
     h(shop.note) +
-    "</footer></html>";
+    "</footer>";
+  const width = printing?.paperWidth;
+  const copies = printing && d.kind === "sale" ? printing.copies : 1;
+  // Roll length and paper selection are controlled by the printer driver.
+  // Constrain contents to the chosen paper width minus the page margins.
+  const thermalCSS = width
+    ? `body{font-size:${width === 58 ? 10 : 11}px;margin:8px auto;padding:2mm}header{border-bottom-width:1px;padding-bottom:4px}h1{font-size:1.5em}h2{font-size:1.2em}h1,h2,p{margin:3px 0;overflow-wrap:anywhere}img{display:block;max-height:16mm;max-width:100%;object-fit:contain}table{table-layout:fixed;margin:6px 0}td,th{padding:3px 1px;overflow-wrap:anywhere}td:nth-child(2),th:nth-child(2){width:16%}td:last-child,th:last-child{width:29%}section{margin:6px 0}footer{padding-top:4px;overflow-wrap:anywhere}.thermal-copy + .thermal-copy{margin-top:12px}@media print{body{max-width:${width - 4}mm}.thermal-copy + .thermal-copy{break-before:page;page-break-before:always;margin-top:0}}`
+    : "";
+  const html =
+    '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' +
+    h(d.number) +
+    "</title><style>@page{" +
+    (width ? "margin:2mm" : "size:A4;margin:15mm") +
+    "}*{box-sizing:border-box}body{font:14px system-ui;color:#19342d;margin:24px auto;padding:12px;max-width:" +
+    (width ? width + "mm" : "780px") +
+    "}header{border-bottom:3px solid #244c40;padding-bottom:12px}h1,h2,p{margin:6px 0}small{color:#485d53}img{max-height:64px;max-width:160px}table{border-collapse:collapse;width:100%;margin:18px 0}td,th{padding:8px 3px;text-align:right;border-bottom:1px solid #ddd}td:first-child,th:first-child{text-align:left}tr{break-inside:avoid}section{margin:18px 0}.totals>div{display:flex;justify-content:space-between;margin:4px 0}button{padding:9px 14px}footer{border-top:1px solid #aaa;padding-top:12px}" +
+    thermalCSS +
+    '@media print{button{display:none}body{margin:0;padding:0}}</style><button onclick="window.print()">Print invoice</button>' +
+    (width
+      ? `<main data-paper-width="${width}">${Array.from(
+          { length: copies },
+          (_, i) =>
+            `<article class="thermal-copy" aria-label="Copy ${i + 1}">${content}</article>`,
+        ).join("")}</main>`
+      : content) +
+    "</html>";
   return new Response(html, {
     headers: {
       "Content-Type": "text/html;charset=utf-8",
