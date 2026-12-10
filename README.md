@@ -37,6 +37,12 @@ For thermal receipts, an owner or assigned manager can use **Settings → Printi
 - Reports use India business days for daily and monthly sales. Amounts in raw transaction, stock and customer CSVs are paise. GST CSV columns are rupees. The branch comparison respects staff assignments.
 - Offline billing needs a successful online sign-in and a loaded POS on the same trusted device. Product data, customers, the current cart and pending sales survive reload in the tab. While offline, bills appear under **Pending sale**. Reconnect for server numbering. The server rechecks price, access and available stock. A declined draft can be reviewed and submitted again. Uncertain requests retain their original idempotency key. Current offline records use AES-GCM with a non-exportable key in IndexedDB. Older local records upgrade when read. An unlocked browser profile has access to its own key. Use separate device profiles for separate operators.
 
+## Customer measurements and garment orders
+
+Open **Customers → Measurements** and choose a customer. Add a shirt or trouser set in centimetres. Saving creates a new dated record with the signed-in staff member and leaves previous sets unchanged. Billing shows the latest sets for the selected customer and branch while online. Assigned cashiers can view and add measurements; owners and assigned managers can also view history.
+
+In **Customers → Garment orders**, use **Same as last time** to copy the latest measurements for the selected garment into a new order. Saving copies those values, so changes to the measurement profile do not change that order. Garment orders are separate from supplier orders and do not create a sale or move inventory.
+
 ## WhatsApp
 
 **Share invoice** creates a seven-day bearer link. **Open WhatsApp** fills in the message. The operator chooses whether to send it. A localhost link is useful for local verification. A customer on another device needs a reachable HTTPS origin. The local build creates no public invoice host.

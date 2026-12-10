@@ -1,3 +1,4 @@
+import { CustomerSizing } from "./measurements";
 import { ExchangeDesk } from "./exchange";
 import { OwnerSummary, Register } from "./accounts";
 import { Discounts } from "./discounts";
@@ -294,7 +295,7 @@ function App() {
       "Suppliers",
     ],
     Inventory: ["Stock", "Products", "Product flow"],
-    Customers: ["Customer list", "Payments"],
+    Customers: ["Customer list", "Measurements", "Garment orders", "Payments"],
     Settings: owner
       ? ["Business", "Staff", "WhatsApp", "Printing"]
       : ["Printing"],
@@ -514,6 +515,10 @@ function App() {
               <Operations {...props} kinds={["return", "cancel"]} />
               <ExchangeDesk {...props} />
             </>
+          ) : screen === "Customers" && selected === "Measurements" ? (
+            <CustomerSizing s={s} />
+          ) : screen === "Customers" && selected === "Garment orders" ? (
+            <CustomerSizing s={s} orders />
           ) : screen === "Customers" && selected === "Payments" ? (
             <Operations {...props} kinds={["customer-payment"]} />
           ) : screen === "Purchase entry / return" &&

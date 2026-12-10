@@ -74,6 +74,7 @@ try {
     "tests/extra.test.mjs",
     "tests/recovery.test.mjs",
     "tests/printing.test.mjs",
+    "tests/measurements.test.mjs",
   ]);
 } finally {
   if (server) {

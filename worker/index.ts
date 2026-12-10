@@ -1,3 +1,9 @@
+import {
+  listGarmentOrders,
+  listMeasurements,
+  saveGarmentOrder,
+  saveMeasurement,
+} from "./measurements";
 import { pendingTransfers, requestTransfer, acceptTransfer } from "./transfers";
 import { page } from "./lists";
 import { adjustWallet, businessTotals, till, reversePayment } from "./accounts";
@@ -143,6 +149,14 @@ async function handle(r: Request, e: Env) {
     );
   if (path === "/api/printing-settings" && m === "POST")
     return json(await setPrintingSettings(e, u, await r.json()));
+  if (path === "/api/measurements") {
+    if (m === "GET") return json(await listMeasurements(e, u, url));
+    if (m === "POST") return json(await saveMeasurement(e, u, await r.json()));
+  }
+  if (path === "/api/garment-orders") {
+    if (m === "GET") return json(await listGarmentOrders(e, u, url));
+    if (m === "POST") return json(await saveGarmentOrder(e, u, await r.json()));
+  }
   if (path.startsWith("/api/product-history/") && m === "GET") {
     permit(u, "owner", "manager");
     const variant = z.uuid().parse(path.slice("/api/product-history/".length));

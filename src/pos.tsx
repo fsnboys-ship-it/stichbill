@@ -1,3 +1,4 @@
+import { POSMeasurements } from "./measurements";
 import { useEffect, useRef, useState } from "react";
 import {
   api,
@@ -424,6 +425,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
         {desktop ? "Customer phone lookup" : "Search customers"}
         <input
           value={customerSearch}
+          disabled={!ready}
           onChange={(e) => lookupCustomer(e.target.value)}
           placeholder={
             desktop ? "Phone number or customer name" : "Name, phone or email"
@@ -434,6 +436,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
         Customer
         <select
           value={party}
+          disabled={!ready}
           onChange={(e) => {
             pick(e.target.value);
             searchCustomer("");
@@ -447,7 +450,11 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
           ))}
         </select>
       </label>
-      <button type="button" onClick={() => showNewCustomer(true)}>
+      <button
+        type="button"
+        disabled={!ready}
+        onClick={() => showNewCustomer(true)}
+      >
         New customer
       </button>
       {desktop && phoneMatches.length > 1 && (
@@ -554,6 +561,13 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
               Back to products
             </button>
             {!desktop && customerControls}
+            {customer && (
+              <POSMeasurements
+                key={s.branch + "/" + customer.id}
+                branch={s.branch}
+                customer={customer.id}
+              />
+            )}
             <div className="actions">
               <button
                 disabled={!cart.length}
