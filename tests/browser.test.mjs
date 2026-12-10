@@ -103,7 +103,7 @@ test("browser onboarding, offline queue, reconnect, PDF, thermal print and manua
     await page.getByRole("button", { name: "Create a bill" }).click();
     await expect(
       page.getByRole("button", { name: /Denim jacket/ }),
-    ).toBeVisible();
+    ).toHaveCount(0);
     const manifest = await (
       await ctx.request.get(base + "/app.webmanifest")
     ).json();
@@ -181,6 +181,7 @@ test("browser onboarding, offline queue, reconnect, PDF, thermal print and manua
     await ctx.setOffline(true);
     await page.reload();
     await page.getByRole("button", { name: "Create a bill" }).click();
+    await page.getByLabel("Search products").fill("Denim jacket");
     await page.getByRole("button", { name: /Denim jacket/ }).click();
     await expect(
       page.getByRole("button", { name: /L · Blue · 0 left/ }),
@@ -191,6 +192,7 @@ test("browser onboarding, offline queue, reconnect, PDF, thermal print and manua
       page.getByRole("heading", { name: "Pending sale" }),
     ).toBeVisible();
     await expect(page.getByText(/^Invoice SB-/)).toHaveCount(0);
+    await page.getByLabel("Search products").fill("Denim jacket");
     await page.getByRole("button", { name: /Denim jacket/ }).click();
     await page.getByRole("button", { name: /M · Blue · 8 left/ }).click();
     await page.getByRole("button", { name: "Complete sale" }).click();
@@ -330,6 +332,7 @@ test("shop operator creates a metre product, receives stock, bills a length and 
     await click("Validate and add stock");
     await expect.poll(async () => (await state()).products[0].stock).toBe(2.75);
     await click("Billing");
+    await page.getByLabel("Search products").fill("Test fabric");
     await page.getByRole("button", { name: /Test fabric/ }).click();
     await fill("Quantity ROLL", 1.5);
     await click("Complete sale");
@@ -430,6 +433,7 @@ test("shop operator creates a metre product, receives stock, bills a length and 
     await expect.poll(async () => (await state()).products[0].active).toBe(0);
     assert.equal((await state()).products[0].image, "");
     await click("Billing");
+    await page.getByLabel("Search products").fill("Test fabric");
     await expect(page.getByRole("button", { name: /Test fabric/ })).toHaveCount(
       0,
     );
@@ -563,8 +567,6 @@ test("mobile catalogue import, Code 128 label, scanner checkout and logout", asy
     const scan = page.getByRole("textbox", { name: "Search products" });
     await scan.fill("89012345");
     await scan.press("Enter");
-    const view = page.getByRole("button", { name: /View bill/ });
-    if (await view.isVisible()) await view.click();
     await click("Complete sale");
     await expect(page.getByText(/^Invoice SB-/)).toBeVisible();
     await click("Sign out");

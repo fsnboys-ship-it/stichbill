@@ -103,7 +103,6 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     ),
     [newCustomer, showNewCustomer] = useState(false),
     [sizeProduct, chooseSize] = useState(""),
-    [showCheckout, setShowCheckout] = useState(false),
     [seller, chooseSeller] = useState(s.user.id),
     [discount, disc] = useState(0),
     [inter, interstate] = useState(false),
@@ -397,7 +396,9 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
       throw Error("Check payment total and customer for unpaid balance");
     const code = normalizeOfferCode(offerCode);
     if (code && !offerCodePattern.test(code))
-      throw Error("Use 1–24 letters, digits, hyphens or underscores for the offer code.");
+      throw Error(
+        "Use 1–24 letters, digits, hyphens or underscores for the offer code.",
+      );
     const body = {
       offerCode: code || undefined,
       walletAmount,
@@ -425,7 +426,6 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     setOfferCode("");
     searchCustomer("");
     setReceipt(null);
-    setShowCheckout(false);
     tell("Pending sync. An invoice number appears after confirmation.");
     await sync();
   }
@@ -492,85 +492,69 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
   );
   return (
     <>
-      <div className={"pos" + (desktop ? " desktop-pos" : "")}>
+      <div className="pos">
         {desktop && (
           <div className="desktop-customer">
             <Panel title="Customer and salesperson">{customerControls}</Panel>
           </div>
         )}
-        <Panel title="Choose products">
-          <input
-            ref={productSearch}
-            aria-label="Search products"
-            placeholder="Search product, SKU or scan barcode"
-            value={query}
-            onChange={(e) => q(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                const v = variants.find(
-                  (v) => v.barcode === query || v.sku === query,
-                );
-                if (v) {
-                  change(v.id, 1);
-                  q("");
-                }
-              }
-            }}
-          />
-          <div className="productgrid">
-            {groups.slice(0, tileLimit).map((group) => {
-              const p = group[0];
-              const stock = group.reduce((n, v) => n + v.stock, 0);
-              return (
-                <button
-                  className="product"
-                  key={p.product}
-                  disabled={stock <= 0}
-                  onClick={() =>
-                    group.length === 1 ? change(p.id, 1) : chooseSize(p.product)
-                  }
-                >
-                  {p.image && <img src={"/api/file/" + p.image} alt="" />}
-                  <small>{p.brand || p.category}</small>
-                  <strong>{p.name}</strong>
-                  <span>
-                    {group.length === 1
-                      ? [p.size, p.colour].filter(Boolean).join(" · ")
-                      : group.length + " size options"}
-                  </span>
-                  <b>{money(p.price)}</b>
-                  <small>{stock} in stock</small>
-                </button>
-              );
-            })}
-          </div>
-          {groups.length > tileLimit && (
-            <button onClick={() => moreTiles(tileLimit + 48)}>
-              More products
-            </button>
-          )}
-          {!matched.length && (
-            <p>
-              Add a product in Inventory → Products, then enter stock in
-              Inventory → Stock.
-            </p>
-          )}
-        </Panel>
-        <button
-          className="mobile-cart-button"
-          onClick={() => setShowCheckout(true)}
-        >
-          View bill · {cart.length} items · {money(total)}
-        </button>
-        <div className={"pos-checkout" + (showCheckout ? " open" : "")}>
+        <div>
           <Panel title="Current bill">
-            <button
-              className="mobile-close"
-              onClick={() => setShowCheckout(false)}
-            >
-              Back to products
-            </button>
             {!desktop && customerControls}
+            <input
+              ref={productSearch}
+              aria-label="Search products"
+              placeholder="Search product, SKU or scan barcode"
+              value={query}
+              onChange={(e) => {
+                q(e.target.value);
+                moreTiles(48);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  const v = variants.find(
+                    (v) => v.barcode === query || v.sku === query,
+                  );
+                  if (v) {
+                    change(v.id, 1);
+                    q("");
+                  }
+                }
+              }}
+            />
+            {query.trim() && (
+              <div className="bill-search-results">
+                {groups.slice(0, tileLimit).map((group) => {
+                  const p = group[0];
+                  return (
+                    <button
+                      key={p.product}
+                      disabled={group.every((v) => v.stock <= 0)}
+                      onClick={() => {
+                        if (group.length > 1) chooseSize(p.product);
+                        else {
+                          change(p.id, 1);
+                          q("");
+                          productSearch.current?.focus();
+                        }
+                      }}
+                    >
+                      {p.name} ·{" "}
+                      {group.length > 1
+                        ? group.length + " size options"
+                        : [p.size, p.colour].filter(Boolean).join(" · ")}{" "}
+                      · {money(p.price)}
+                    </button>
+                  );
+                })}
+                {groups.length > tileLimit && (
+                  <button onClick={() => moreTiles(tileLimit + 48)}>
+                    More products
+                  </button>
+                )}
+                {!groups.length && <p>No matching products.</p>}
+              </div>
+            )}
             {customer && (
               <POSMeasurements
                 key={s.branch + "/" + customer.id}
@@ -948,9 +932,18 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
             )}
             <label>
               Offer code (optional)
-              <input value={offerCode} onChange={(e) => setOfferCode(e.target.value)} maxLength={24} autoComplete="off" />
+              <input
+                value={offerCode}
+                onChange={(e) => setOfferCode(e.target.value)}
+                maxLength={24}
+                autoComplete="off"
+              />
             </label>
-            {offerCode && <small>Links this bill to the campaign; it does not change the total.</small>}
+            {offerCode && (
+              <small>
+                Links this bill to the campaign; it does not change the total.
+              </small>
+            )}
             <div className="total">
               Total <strong>{money(total)}</strong>
             </div>
@@ -975,6 +968,8 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                   onClick={() => {
                     change(p.id, 1);
                     chooseSize("");
+                    q("");
+                    productSearch.current?.focus();
                   }}
                 >
                   {[p.size, p.colour].filter(Boolean).join(" · ")} · {p.stock}{" "}
