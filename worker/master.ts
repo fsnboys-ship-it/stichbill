@@ -113,15 +113,17 @@ export async function state(
     owner && needs("Settings")
       ? rows(
           e,
-          "select id,party,purpose,state,attempt,detail from messages where t=? order by rowid desc limit 250",
+          "select m.id,m.party,m.purpose,m.state,m.attempt,m.detail from messages m left join campaign_cards cc on cc.t=m.t and cc.campaign=m.campaign where m.t=? and (cc.campaign is null or cc.branch=?) order by m.rowid desc limit 250",
           u.t,
+          b,
         )
       : [],
     owner && needs("Settings")
       ? rows(
           e,
-          "select c.*,(select count(*) from messages m where m.t=c.t and m.campaign=c.id) audience,(select count(*) from messages m where m.t=c.t and m.campaign=c.id and m.state in ('delivered','read')) delivered,(select count(*) from messages m where m.t=c.t and m.campaign=c.id and m.state='read') reads from campaigns c where c.t=? order by created desc",
+          "select c.*,cc.design card_design,cc.image card_image,cc.code offer_code,(select count(*) from messages m where m.t=c.t and m.campaign=c.id) audience,(select count(*) from messages m where m.t=c.t and m.campaign=c.id and m.state in ('delivered','read')) delivered,(select count(*) from messages m where m.t=c.t and m.campaign=c.id and m.state='read') reads from campaigns c left join campaign_cards cc on cc.t=c.t and cc.campaign=c.id where c.t=? and (cc.campaign is null or cc.branch=?) order by c.created desc",
           u.t,
+          b,
         )
       : [],
     one(

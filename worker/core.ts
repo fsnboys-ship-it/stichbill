@@ -8,6 +8,11 @@ export interface Env {
   META_SECRET?: string;
   META_VERIFY?: string;
   META_VERSION?: string;
+  META_CARD_TEMPLATE_ONAM?: string;
+  META_CARD_TEMPLATE_EID?: string;
+  META_CARD_TEMPLATE_CHRISTMAS?: string;
+  META_CARD_TEMPLATE_DIWALI?: string;
+  META_CARD_TEMPLATE_BIRTHDAY?: string;
 }
 export interface User {
   id: string;

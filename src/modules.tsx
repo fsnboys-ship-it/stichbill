@@ -1,4 +1,5 @@
 import { CatalogueFile } from "./catalogue-file";
+import { GreetingCardCampaign } from "./campaign-cards";
 import { BarcodeLabel } from "./barcode";
 import { usePage } from "./paging";
 import { businessDay } from "../shared/business-date";
@@ -1077,35 +1078,64 @@ export function Inventory({ s, reload }: Props) {
   );
 }
 export function Marketing({ s, reload }: Props) {
+  const [cardMode, toggle] = useState(false);
+  const groups = [
+    ...new Set<string>(
+      s.contacts
+        .filter((c) => c.kind === "customer" && c.groupname)
+        .map((c) => c.groupname),
+    ),
+  ].sort();
   return (
     <>
       <Panel title="New WhatsApp campaign">
-        <Form
-          fields={[
-            field("name", "Campaign name"),
-            select("segment", "Audience", [
-              "repeat",
-              "inactive",
-              "birthday",
-              "purchase",
-              "anniversary",
-              "group",
-            ]),
-            field("audience_group", "Group name for group audience", true),
-            select("occasion", "Campaign type", [
-              "general",
-              "festival",
-              "new arrivals",
-            ]),
-            num("minimum", "Minimum spend ₹ for purchase segment"),
-            field("template", "Approved WhatsApp template name"),
-          ]}
-          action="Queue campaign"
-          submit={async (d) => {
-            await api("campaign", { ...d, minimum: paise(d.minimum) });
-            await reload();
-          }}
-        />
+        <label>
+          Campaign format
+          <select
+            value={cardMode ? "card" : "text"}
+            onChange={(e) => toggle(e.target.value === "card")}
+          >
+            <option value="text">Text template</option>
+            <option value="card">Greeting card</option>
+          </select>
+        </label>
+        {cardMode ? (
+          <GreetingCardCampaign
+            key={s.branch}
+            branch={s.branch}
+            shopName={s.shop.name}
+            logo={s.shop.logo}
+            groups={groups}
+            reload={reload}
+          />
+        ) : (
+          <Form
+            fields={[
+              field("name", "Campaign name"),
+              select("segment", "Audience", [
+                "repeat",
+                "inactive",
+                "birthday",
+                "purchase",
+                "anniversary",
+                "group",
+              ]),
+              field("audience_group", "Group name for group audience", true),
+              select("occasion", "Campaign type", [
+                "general",
+                "festival",
+                "new arrivals",
+              ]),
+              num("minimum", "Minimum spend ₹ for purchase segment"),
+              field("template", "Approved WhatsApp template name"),
+            ]}
+            action="Queue campaign"
+            submit={async (d) => {
+              await api("campaign", { ...d, minimum: paise(d.minimum) });
+              await reload();
+            }}
+          />
+        )}
       </Panel>
       <Panel title="Transactional message">
         <Form
@@ -1140,6 +1170,7 @@ export function Marketing({ s, reload }: Props) {
             "Segment",
             "Created",
             "Type",
+            "Offer code",
             "Recipients",
             "Delivered",
             "Read",
@@ -1148,7 +1179,18 @@ export function Marketing({ s, reload }: Props) {
             c.name,
             c.segment,
             c.created,
-            c.occasion,
+            c.card_image ? (
+              <a
+                target="_blank"
+                rel="noreferrer"
+                href={"/api/file/" + c.card_image}
+              >
+                Greeting card
+              </a>
+            ) : (
+              c.occasion
+            ),
+            c.offer_code ?? "",
             c.audience,
             c.delivered,
             c.reads,

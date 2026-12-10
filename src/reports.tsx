@@ -9,6 +9,7 @@ export function Reports({ s }: { s: State }) {
     [err, error] = useState(""),
     [branches, list] = useState<Row[]>([]),
     [expenses, setExpenses] = useState<Row[]>([]),
+    [redemptions, setRedemptions] = useState<Row[]>([]),
     [payroll, setPayroll] = useState<Row[]>([]),
     [range, chooseRange] = useState("month"),
     [customFrom, changeFrom] = useState(businessDay().slice(0, 7) + "-01"),
@@ -31,8 +32,9 @@ export function Reports({ s }: { s: State }) {
   useEffect(() => {
     let current = true;
     error("");
+    setRedemptions([]);
     const load = async () => {
-      const [branchRows, productRows, expenseRows, salaryRows] =
+      const [branchRows, productRows, expenseRows, salaryRows, redemptionRows] =
         await Promise.all([
           api("branches-report?from=" + from + "&to=" + to),
           api("reports?branch=" + s.branch + "&from=" + from + "&to=" + to),
@@ -40,12 +42,14 @@ export function Reports({ s }: { s: State }) {
           s.user.role === "owner"
             ? api("outgoings?branch=" + s.branch + "&kind=payroll")
             : Promise.resolve([]),
+          api("campaign-redemptions?branch=" + s.branch + "&from=" + from + "&to=" + to),
         ]);
       if (current) {
         list(branchRows);
         set(productRows);
         setExpenses(expenseRows);
         setPayroll(salaryRows);
+        setRedemptions(redemptionRows);
       }
     };
     void load().catch((e) => {
@@ -378,6 +382,15 @@ export function Reports({ s }: { s: State }) {
             money(b.sales),
             money(b.outstanding),
           ])}
+        />
+      </Panel>
+      <Panel title="Campaign offer redemptions">
+        <button disabled={!redemptions.length} onClick={() => csv("campaign-redemptions", redemptions)}>
+          Campaign redemptions CSV
+        </button>
+        <Table
+          headers={["Campaign", "Offer code", "Recorded redemptions", "Original invoice value"]}
+          rows={redemptions.map((r) => [r.name, r.code, r.redemptions, money(r.sales_paise)])}
         />
       </Panel>
       <Panel title="GST register">

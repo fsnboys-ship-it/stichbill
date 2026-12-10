@@ -30,7 +30,8 @@ import { exchange, post } from "./finance";
 import { master, state } from "./master";
 import { invoice, printDocument } from "./invoice";
 import { getPrintingSettings, setPrintingSettings } from "./printing";
-import { campaign, dispatch, webhook } from "./messages";
+import { campaign, campaignEligibility, dispatch, webhook } from "./messages";
+import { campaignRedemptions } from "./campaign-redemptions";
 import {
   spendingPage,
   changeExpense,
@@ -439,6 +440,10 @@ async function handle(r: Request, e: Env) {
     return json(await post(e, u, await r.json()));
   if (path.startsWith("/api/master/") && m === "POST")
     return json(await master(e, u, path.slice(12), await r.json()));
+  if (path === "/api/campaign-redemptions" && m === "GET")
+    return json(await campaignRedemptions(e, u, url));
+  if (path === "/api/campaign/eligibility" && m === "POST")
+    return json(await campaignEligibility(e, u, await r.json()));
   if (path === "/api/campaign" && m === "POST")
     return json(await campaign(e, u, await r.json()));
   if (path.startsWith("/api/invoice/")) {
@@ -600,15 +605,25 @@ async function handle(r: Request, e: Env) {
       if (!pixels || pixels > 8e6) fail("Choose an image under 8 megapixels");
     } else if (size < 10 || bytes[size - 2] !== 255 || bytes[size - 1] !== 217)
       fail("Invalid JPEG");
-    const f = id();
-    await sql(
+    const requestKey = r.headers.get("Idempotency-Key");
+    const f = requestKey ? z.uuid().parse(requestKey) : id();
+    const contentType = png ? "image/png" : "image/jpeg";
+    const saved = await sql(
       e,
-      "insert into files(t,id,content_type,bytes) values(?,?,?,?)",
+      "insert into files(t,id,content_type,bytes) values(?,?,?,?)" +
+        (requestKey ? " on conflict(t,id) do nothing" : ""),
       u.t,
       f,
-      png ? "image/png" : "image/jpeg",
+      contentType,
       bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
     ).run();
+    if (requestKey && !saved.meta.changes) {
+      const previous = await one(e, "select content_type,bytes from files where t=? and id=?", u.t, f);
+      const data = previous ? new Uint8Array(previous.bytes) : null;
+      if (previous?.content_type !== contentType || data?.length !== bytes.length ||
+        !bytes.every((byte, i) => byte === data?.[i]))
+        fail("This image request key was already used", 409);
+    }
     return json({ id: f });
   }
   if (path.startsWith("/api/file/") && m === "GET") {

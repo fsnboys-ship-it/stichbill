@@ -13,6 +13,7 @@ import {
 import { proportional, scaledQuantity } from "../shared/quantity";
 import { quote } from "../worker/pricing";
 import { phoneIdentity } from "../shared/customer-phone";
+import { normalizeOfferCode, offerCodePattern } from "../shared/campaign-card";
 import { Form, Panel, field } from "./ui";
 type Cart = {
   variant: string;
@@ -96,6 +97,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     [party, pick] = useState(""),
     [customerSearch, searchCustomer] = useState(""),
     [cashReceived, setCashReceived] = useState(""),
+    [offerCode, setOfferCode] = useState(""),
     [desktop, setDesktop] = useState(
       () => matchMedia("(min-width: 851px)").matches,
     ),
@@ -151,6 +153,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
         split(d.part);
         setTenders(d.tenders ?? {});
         setCashReceived(d.cashReceived ?? "");
+        setOfferCode(d.offerCode ?? "");
         other(d.second);
       }
       setQ(items ?? []);
@@ -167,6 +170,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
         cart,
         tenders,
         cashReceived,
+        offerCode,
         party,
         seller,
         discount,
@@ -181,6 +185,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     cart,
     tenders,
     cashReceived,
+    offerCode,
     party,
     seller,
     discount,
@@ -390,7 +395,11 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
           payments.reduce((n, p) => n + p.amount, walletAmount) !== total))
     )
       throw Error("Check payment total and customer for unpaid balance");
+    const code = normalizeOfferCode(offerCode);
+    if (code && !offerCodePattern.test(code))
+      throw Error("Use 1–24 letters, digits, hyphens or underscores for the offer code.");
     const body = {
+      offerCode: code || undefined,
       walletAmount,
       authorizeZero: !total && s.user.role !== "cashier" ? true : undefined,
       key: crypto.randomUUID(),
@@ -413,6 +422,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     split(0);
     setTenders({});
     setCashReceived("");
+    setOfferCode("");
     searchCustomer("");
     setReceipt(null);
     setShowCheckout(false);
@@ -591,6 +601,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                           seller,
                           tenders,
                           cashReceived,
+                          offerCode,
                         },
                       ]),
                     );
@@ -600,6 +611,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                     split(0);
                     setTenders({});
                     setCashReceived("");
+                    setOfferCode("");
                     searchCustomer("");
                     pay("cash");
                   })
@@ -623,6 +635,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                       chooseSeller(h.seller);
                       setTenders(h.tenders ?? {});
                       setCashReceived(h.cashReceived ?? "");
+                      setOfferCode(h.offerCode ?? "");
                       setHeld(
                         await queueUpdate(key + "/held", (list) =>
                           list.filter((v) => v.id !== h.id),
@@ -933,6 +946,11 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                 </p>
               </div>
             )}
+            <label>
+              Offer code (optional)
+              <input value={offerCode} onChange={(e) => setOfferCode(e.target.value)} maxLength={24} autoComplete="off" />
+            </label>
+            {offerCode && <small>Links this bill to the campaign; it does not change the total.</small>}
             <div className="total">
               Total <strong>{money(total)}</strong>
             </div>
@@ -1057,6 +1075,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                   pick(i.body.party ?? "");
                   disc(i.body.discount);
                   interstate(i.body.interstate);
+                  setOfferCode(i.body.offerCode ?? "");
                   setQ(
                     await queueUpdate(key + "/queue", (q) =>
                       q.filter((x) => x.body.key !== i.body.key),

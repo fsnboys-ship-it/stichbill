@@ -49,6 +49,8 @@ In **Customers → Garment orders**, use **Same as last time** to copy the lates
 
 The official Graph API adapter runs from the scheduled Worker. With no provider configuration, messages remain queued. To configure a separately approved environment, use Worker-side secrets META_TOKEN, META_SECRET and META_VERIFY, and server-side settings META_PHONE and META_VERSION. META_PHONE is the official phone number ID. META_VERSION is an explicitly selected supported Graph API version. The webhook path is /api/meta. Campaigns use approved en_US templates with no parameters. Transaction templates use four ordered body parameters for the recipient name, invoice number, amount and invoice link. Reminder amounts are calculated from the current branch balance.
 
+Greeting cards extend the same campaign system. See [Greeting card campaigns and offer redemptions](CAMPAIGN-CARDS.md) for the preview, billing and reporting steps and the templates that need approval.
+
 Delivery state and attempts appear in **WhatsApp**. A signed STOP or UNSUBSCRIBE disables consent for the sending phone number across accounts associated with this shared messaging endpoint. Rate limits are retried with backoff. Ambiguous delivery is marked for review. Live recipients, Meta approval and paid messaging were outside the local tests.
 
 ## Platform operator

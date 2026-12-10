@@ -15,6 +15,7 @@ import {
   cash,
 } from "./core";
 import { quote } from "./pricing";
+import { optionalOfferCode } from "./campaign-redemptions";
 const schema = z.object({
   branch: z.uuid(),
   kind: z.enum([
@@ -39,6 +40,7 @@ const schema = z.object({
   expectedActor: z.uuid().optional(),
   seller: z.uuid().optional(),
   expectedTotal: cash.optional(),
+  offerCode: optionalOfferCode,
   party: z.uuid().nullable().default(null),
   original: z.uuid().nullable().default(null),
   destination: z.uuid().optional(),
@@ -106,6 +108,11 @@ export async function post(
     reverse = ["return", "cancel", "purchase-return"].includes(k),
     supplier = purchase || k.startsWith("purchase") || k === "supplier-payment",
     settle = k.endsWith("-payment");
+  if (a.offerCode && !sale) fail("Offer codes apply only to sales");
+  const promotion = a.offerCode
+    ? await one(e, "select campaign from campaign_cards where t=? and branch=? and code=?", t, b, a.offerCode)
+    : null;
+  if (a.offerCode && !promotion) fail("Offer code is unavailable in this branch");
   const seller =
     sale && a.seller
       ? await one(
@@ -514,6 +521,7 @@ export async function post(
         : null,
       items,
       note: a.note,
+      offerCode: a.offerCode,
       salesperson: sale
         ? { id: seller?.id ?? u.id, name: seller?.name ?? u.name }
         : old?.salesperson,
@@ -544,6 +552,11 @@ export async function post(
       t,
     ),
   );
+  if (promotion)
+    statements.push(
+      sql(e, "insert into campaign_redemptions(t,doc,campaign) values(?,?,?)",
+        t, doc, promotion.campaign),
+    );
   for (const l of items) {
     if (original) {
       const source = oldLines.find((x) => x.variant === l.variant)!;
