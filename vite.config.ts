@@ -5,6 +5,11 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 
 export default defineConfig({
+  build: {
+    rollupOptions: {
+      output: { manualChunks: { react: ["react", "react-dom/client"] } },
+    },
+  },
   plugins: [
     react(),
     tailwind(),

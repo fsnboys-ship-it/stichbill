@@ -17,10 +17,11 @@ export interface State {
   campaigns: Row[];
   history: Row[];
 }
-export const money = (n: number) =>
-  new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(
-    n / 100,
-  );
+const rupees = new Intl.NumberFormat("en-IN", {
+  style: "currency",
+  currency: "INR",
+});
+export const money = (n: number) => rupees.format(n / 100);
 export async function api(url: string, body?: unknown) {
   const res = await fetch(
     "/api/" + url,

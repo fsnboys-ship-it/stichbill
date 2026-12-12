@@ -914,3 +914,121 @@ test("desktop billing reuses a phone match, holds safely, then reopens a stocked
     await browser.close();
   }
 });
+
+test("hybrid billing combines picker, size swaps, direct entry, scans and retried opening stock", async () => {
+  if (!["localhost", "127.0.0.1"].includes(new URL(base).hostname))
+    throw Error("Local testing only");
+  const browser = await chromium.launch({
+    executablePath:
+      process.env.CHROMIUM_PATH ??
+      (existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined),
+    args: ["--no-sandbox"],
+  });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 1366, height: 768 },
+    });
+    page.setDefaultTimeout(6000);
+    const api = async (path, data) => {
+      const r = await page.request.fetch(base + "/api/" + path, {
+        method: data ? "POST" : "GET",
+        data,
+      });
+      assert.ok(r.ok(), await r.text());
+      return r.json();
+    };
+    await api("register", {
+      business: "Sample Billing",
+      shop: "Shop",
+      branch: "Town",
+      name: "Owner",
+      email: crypto.randomUUID() + "@example.test",
+      password: crypto.randomUUID(),
+    });
+    await api("master/product", {
+      name: "Cotton shirt",
+      category: "Shirts",
+      department: "Unisex",
+      variants: ["M", "L"].map((size, index) => ({
+        sku: "TEE-" + size,
+        size,
+        barcode: "8800" + index,
+        colour: "Blue",
+        price: 20000 + index * 1000,
+        cost: 10000,
+        mrp: 25000,
+        rate: 0,
+        inclusive: true,
+      })),
+    });
+    const { branch, products } = await api("state");
+    await api("doc", {
+      key: crypto.randomUUID(),
+      kind: "opening",
+      branch,
+      lines: products.map((p) => ({ variant: p.id, qty: 2 })),
+    });
+    const click = (name) =>
+      page.getByRole("button", { name, exact: true }).click();
+    await page.goto(base);
+    await click("Create a bill");
+    await expect(
+      page.getByRole("button", { name: "Add item", exact: true }),
+    ).toBeEnabled();
+    await page.keyboard.press("F3");
+    const dlg = page.getByRole("dialog");
+    await dlg.getByLabel("Find item").fill("blue TEE-M");
+    await dlg.getByRole("button", { name: /TEE-M/ }).click();
+    const id = (size) => products.find((p) => p.size === size).id;
+    await page.getByLabel("Unit price TEE-M").fill("175");
+    await page.getByLabel("Size and colour TEE-M").selectOption(id("L"));
+    await expect(page.getByLabel("Unit price TEE-L")).toHaveValue("210");
+    await page.getByLabel("Add item directly").selectOption(id("M"));
+    await page.getByLabel("Search products").fill("88000");
+    await page.getByLabel("Search products").press("Enter");
+    await expect(
+      page.getByLabel("Quantity TEE-M", { exact: true }),
+    ).toHaveValue("2");
+    await click("Add item");
+    await expect(dlg.getByRole("button", { name: /TEE-M/ })).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await click("New product");
+    await dlg.getByLabel("Product name").fill("New scarf");
+    await dlg.getByLabel("Selling price").fill("100");
+    await dlg.getByLabel("Cost per piece").fill("50");
+    await dlg.getByLabel("Opening stock").fill("4");
+    // Lose the response after the opening document was actually posted.
+    await page.route(
+      "**/api/doc",
+      async (route) => {
+        const posted = await route.fetch();
+        assert.ok(posted.ok());
+        await route.abort();
+      },
+      { times: 1 },
+    );
+    await click("Save & add one");
+    await expect(dlg.getByRole("alert")).toContainText("Product saved");
+    await click("Retry");
+    await expect(dlg).toHaveCount(0);
+    await expect(page.locator(".cartline")).toHaveCount(3);
+    await expect(page.locator(".checkout-footer .total")).toContainText(
+      "₹710.00",
+    );
+    await page.setViewportSize({ width: 390, height: 844 });
+    await click("Add item");
+    await expect(dlg.getByRole("button", { name: /New scarf/ })).toContainText(
+      "3 left",
+    );
+    await dlg.getByRole("button", { name: "Close", exact: true }).click();
+    await click("Complete sale");
+    await expect(page.getByText(/^Invoice SB-/)).toBeVisible();
+    const result = await api("state");
+    assert.equal(result.products.length, 3);
+    assert.equal(result.products.find((p) => p.name === "New scarf").stock, 3);
+    assert.equal(result.products.find((p) => p.sku === "TEE-M").stock, 0);
+    assert.equal(result.products.find((p) => p.sku === "TEE-L").stock, 1);
+  } finally {
+    await browser.close();
+  }
+});

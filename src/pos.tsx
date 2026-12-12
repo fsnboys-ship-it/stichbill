@@ -3,7 +3,8 @@ import {
   Search,
   UserPlus,
   Pause,
-  ShoppingBasket,
+  Plus,
+  PackagePlus,
   Check,
   Trash2,
   Banknote,
@@ -11,8 +12,14 @@ import {
   QrCode,
   ChevronRight,
 } from "lucide-react";
+import {
+  ItemDialog,
+  ProductPhoto,
+  available,
+  variantLabel,
+} from "./bill-items";
 import { POSMeasurements } from "./measurements";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   money,
@@ -109,6 +116,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     [cart, setCart] = useState<Cart>([]),
     [held, setHeld] = useState<Row[]>([]),
     [query, q] = useState(""),
+    [picker, setPicker] = useState<"browse" | "create" | null>(null),
     [tileLimit, moreTiles] = useState(48),
     [party, pick] = useState(""),
     [customerSearch, searchCustomer] = useState(""),
@@ -168,7 +176,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     }
   }
   useEffect(() => {
-    if (!ready || !desktop || newCustomer || sizeProduct) return;
+    if (!ready || !desktop || newCustomer || sizeProduct || picker) return;
     productSearch.current?.focus();
     function shortcut(event: KeyboardEvent) {
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
@@ -176,6 +184,9 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
       if (event.key === "F2") {
         event.preventDefault();
         productSearch.current?.select();
+      } else if (event.key === "F3") {
+        event.preventDefault();
+        setPicker("browse");
       } else if (event.key === "F4") {
         event.preventDefault();
         focusPayment();
@@ -183,19 +194,24 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     }
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
-  }, [ready, desktop, newCustomer, sizeProduct]);
+  }, [ready, desktop, newCustomer, sizeProduct, picker]);
   function resetSearch() {
     q("");
     setHighlight(-1);
     moreTiles(48);
   }
   function addProduct(product: Row) {
-    if (product.stock <= 0) {
-      tell("This item is out of stock.");
+    const remaining = available(product, quantities.get(product.id));
+    if (!remaining) {
+      tell(
+        product.stock
+          ? "All available stock is already on this bill."
+          : "This item is out of stock.",
+      );
       productSearch.current?.select();
       return;
     }
-    change(product.id, 1);
+    change(product.id, Math.min(1, remaining));
     setReceipt(null);
     resetSearch();
     tell("");
@@ -211,16 +227,21 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     if (group.length === 1) addProduct(group[0]);
     else chooseSize(group[0].product);
   }
-  const variants = s.products.filter(
-      (p) => p.active !== 0 && p.style_active !== 0,
+  const variants = useMemo(
+      () => s.products.filter((p) => p.active !== 0 && p.style_active !== 0),
+      [s.products],
     ),
     change = (v: string, delta: number) =>
       setCart((c) =>
         c.some((i) => i.variant === v)
           ? c
-              .map((i) => (i.variant === v ? { ...i, qty: i.qty + delta } : i))
+              .map((i) =>
+                i.variant === v
+                  ? { ...i, qty: Math.round((i.qty + delta) * 1000) / 1000 }
+                  : i,
+              )
               .filter((i) => i.qty > 0)
-          : [...c, { variant: v, qty: 1, discount: 0 }],
+          : [...c, { variant: v, qty: delta, discount: 0 }],
       );
   useEffect(() => {
     let live = true;
@@ -328,6 +349,30 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
       clearInterval(timer);
     };
   }, [key, ready]);
+  const quantities = useMemo(
+    () => new Map(cart.map((l) => [l.variant, l.qty])),
+    [cart],
+  );
+  const directOptions = useMemo(
+    () =>
+      variants.map((v) => {
+        const left = available(v, quantities.get(v.id));
+        return (
+          <option key={v.id} value={v.id} disabled={!left}>
+            {v.name} · {variantLabel(v)} · {money(v.price)} · {left} left
+          </option>
+        );
+      }),
+    [variants, quantities],
+  );
+  const styles = useMemo(() => {
+    const grouped = new Map<string, Row[]>();
+    for (const v of variants) {
+      if (!grouped.has(v.product)) grouped.set(v.product, []);
+      grouped.get(v.product)!.push(v);
+    }
+    return grouped;
+  }, [variants]);
   const detailed: (Cart[number] & Row)[] = cart.map((l) => ({
     ...variants.find((v) => v.id === l.variant),
     ...l,
@@ -616,84 +661,114 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                 Payment <kbd>F4</kbd>
               </button>
             </div>
-            <div className="item-search">
-              <Search />
-              <input
+            <div className="bill-tools">
+              <button
+                className="add-item"
                 disabled={!ready}
-                ref={productSearch}
-                aria-label="Search products"
-                placeholder="Search or scan barcode"
-                value={query}
-                onChange={(e) => {
-                  q(e.target.value);
-                  tell("");
-                  setHighlight(-1);
-                  moreTiles(48);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") resetSearch();
-                  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                onClick={() => setPicker("browse")}
+                aria-label="Add item"
+                aria-keyshortcuts="F3"
+              >
+                <Plus />
+                Add item <kbd>F3</kbd>
+              </button>
+              <div className="item-search">
+                <Search />
+                <input
+                  disabled={!ready}
+                  ref={productSearch}
+                  aria-label="Search products"
+                  placeholder="Scan barcode or search"
+                  value={query}
+                  onChange={(e) => {
+                    q(e.target.value);
+                    tell("");
+                    setHighlight(-1);
+                    moreTiles(48);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") resetSearch();
+                    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                      e.preventDefault();
+                      const next = Math.max(
+                        0,
+                        Math.min(
+                          Math.min(groups.length, tileLimit) - 1,
+                          highlight + (e.key === "ArrowDown" ? 1 : -1),
+                        ),
+                      );
+                      setHighlight(next);
+                      document
+                        .getElementById("match-" + next)
+                        ?.scrollIntoView({ block: "nearest" });
+                    }
+                    if (e.key !== "Enter" || !term || e.nativeEvent.isComposing)
+                      return;
                     e.preventDefault();
-                    const next = Math.max(
-                      0,
-                      Math.min(
-                        Math.min(groups.length, tileLimit) - 1,
-                        highlight + (e.key === "ArrowDown" ? 1 : -1),
-                      ),
+                    const exact = matched.find(
+                      (v) =>
+                        v.barcode === query.trim() || v.sku === query.trim(),
                     );
-                    setHighlight(next);
-                    document
-                      .getElementById("match-" + next)
-                      ?.scrollIntoView({ block: "nearest" });
-                  }
-                  if (e.key !== "Enter" || !term || e.nativeEvent.isComposing)
-                    return;
-                  e.preventDefault();
-                  const exact = matched.find(
-                    (v) => v.barcode === query.trim() || v.sku === query.trim(),
-                  );
-                  if (highlight >= 0 && groups[highlight])
-                    selectGroup(groups[highlight]);
-                  else if (exact) addProduct(exact);
-                  else if (groups.length === 1) selectGroup(groups[0]);
-                }}
-              />
-              <ScanBarcode />
-              {term && (
-                <div className="bill-search-results">
-                  {groups.slice(0, tileLimit).map((group, index) => {
-                    const p = group[0];
-                    const stock = group.reduce((sum, v) => sum + v.stock, 0);
-                    return (
-                      <button
-                        key={p.product}
-                        id={"match-" + index}
-                        className={index === highlight ? "highlighted" : ""}
-                        disabled={stock <= 0}
-                        onClick={() => selectGroup(group)}
-                      >
-                        <span>
-                          <strong>{p.name}</strong>
-                          <small>
-                            {group.length > 1
-                              ? group.length + " size options"
-                              : [p.sku, p.size, p.colour]
-                                  .filter(Boolean)
-                                  .join(" · ")}{" "}
-                            · {stock} left
-                          </small>
-                        </span>
-                        <b>{money(p.price)}</b>
+                    if (highlight >= 0 && groups[highlight])
+                      selectGroup(groups[highlight]);
+                    else if (exact) addProduct(exact);
+                    else if (groups.length === 1) selectGroup(groups[0]);
+                  }}
+                />
+                <ScanBarcode />
+                {term && (
+                  <div className="bill-search-results">
+                    {groups.slice(0, tileLimit).map((group, index) => {
+                      const p = group[0];
+                      const stock =
+                        Math.round(
+                          group.reduce(
+                            (sum, v) =>
+                              sum + available(v, quantities.get(v.id)),
+                            0,
+                          ) * 1000,
+                        ) / 1000;
+                      return (
+                        <button
+                          key={p.product}
+                          id={"match-" + index}
+                          className={index === highlight ? "highlighted" : ""}
+                          disabled={stock <= 0}
+                          onClick={() => selectGroup(group)}
+                        >
+                          <span>
+                            <strong>{p.name}</strong>
+                            <small>
+                              {group.length > 1
+                                ? group.length + " size options"
+                                : [p.sku, p.size, p.colour]
+                                    .filter(Boolean)
+                                    .join(" · ")}{" "}
+                              · {stock} left
+                            </small>
+                          </span>
+                          <b>{money(p.price)}</b>
+                        </button>
+                      );
+                    })}
+                    {groups.length > tileLimit && (
+                      <button onClick={() => moreTiles(tileLimit + 48)}>
+                        More products
                       </button>
-                    );
-                  })}
-                  {groups.length > tileLimit && (
-                    <button onClick={() => moreTiles(tileLimit + 48)}>
-                      More products
-                    </button>
-                  )}
-                  {!groups.length && <p>No matching products.</p>}
-                </div>
+                    )}
+                    {!groups.length && <p>No matching products.</p>}
+                  </div>
+                )}
+              </div>
+              {["owner", "manager"].includes(s.user.role) && (
+                <button
+                  disabled={!ready}
+                  className="new-product"
+                  onClick={() => setPicker("create")}
+                >
+                  <PackagePlus />
+                  New product
+                </button>
               )}
             </div>
             <div className="actions hold-actions">
@@ -784,14 +859,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                   </button>
                 </div>
               )}
-              {!cart.length && !term && !receipt && !queue.length && (
-                <div className="empty-cart">
-                  <ShoppingBasket />
-                  <strong>Ready for your first item</strong>
-                  <span>Scan a barcode or type a product name above.</span>
-                </div>
-              )}
-              {!!detailed.length && (
+              {(!receipt || !!cart.length) && (
                 <div className="bill-column-head" aria-hidden="true">
                   <span>Item / size</span>
                   <span>Qty</span>
@@ -829,12 +897,51 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                     }}
                   >
                     <div className="item-name">
-                      <strong>{l.name || "Unavailable item"}</strong>
-                      <small>
-                        {[l.size, l.colour, l.category, l.sku]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </small>
+                      <ProductPhoto product={l} />
+                      <div>
+                        <strong>{l.name || "Unavailable item"}</strong>
+                        {(styles.get(l.product)?.length ?? 0) > 1 ? (
+                          <>
+                            <select
+                              aria-label={"Size and colour " + l.sku}
+                              value={l.variant}
+                              onChange={(e) =>
+                                updateLine({
+                                  variant: e.target.value,
+                                  priceOverride: undefined,
+                                })
+                              }
+                            >
+                              {styles.get(l.product)!.map((v) => (
+                                <option
+                                  key={v.id}
+                                  value={v.id}
+                                  disabled={
+                                    v.id !== l.variant &&
+                                    (quantities.has(v.id) || l.qty > v.stock)
+                                  }
+                                >
+                                  {variantLabel(v)}
+                                  {v.id === l.variant
+                                    ? ""
+                                    : quantities.has(v.id)
+                                      ? " (in bill)"
+                                      : l.qty > v.stock
+                                        ? " (insufficient stock)"
+                                        : ""}
+                                </option>
+                              ))}
+                            </select>
+                            <small>{l.category}</small>
+                          </>
+                        ) : (
+                          <small>
+                            {[l.size, l.colour, l.category, l.sku]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </small>
+                        )}
+                      </div>
                     </div>
                     <div className="bill-quantity">
                       <button
@@ -856,7 +963,10 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                       />
                       <button
                         aria-label={"Increase quantity " + l.sku}
-                        onClick={() => change(l.variant, 1)}
+                        disabled={!available(l, l.qty)}
+                        onClick={() =>
+                          change(l.variant, Math.min(1, available(l, l.qty)))
+                        }
                       >
                         +
                       </button>
@@ -916,6 +1026,29 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                   </div>
                 );
               })}
+              {(!receipt || !!cart.length) && (
+                <div className="direct-entry">
+                  <Plus />
+                  <select
+                    aria-label="Add item directly"
+                    value=""
+                    disabled={!ready || !variants.length}
+                    onChange={(e) => {
+                      const v = variants.find((p) => p.id === e.target.value);
+                      if (v) addProduct(v);
+                    }}
+                  >
+                    <option value="" disabled>
+                      {variants.length
+                        ? cart.length
+                          ? "Add another item"
+                          : "Select item and size"
+                        : "No products in this branch"}
+                    </option>
+                    {directOptions}
+                  </select>
+                </div>
+              )}
               {queue.map((i) => (
                 <Panel key={i.body.key} title="Pending sale">
                   <p>
@@ -1211,6 +1344,21 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
           </Panel>
         </div>
       </div>
+      {picker && (
+        <ItemDialog
+          s={s}
+          variants={variants}
+          quantities={quantities}
+          initial={query.trim()}
+          create={picker === "create"}
+          add={(v) => {
+            setPicker(null);
+            addProduct(v);
+          }}
+          close={() => setPicker(null)}
+          reload={reload}
+        />
+      )}
       {sizeProduct && (
         <div className="modal-backdrop" role="presentation">
           <Panel title={"Choose size · " + sizeOptions[0]?.name}>
@@ -1226,14 +1374,14 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                   autoFocus={
                     desktop && p.id === sizeOptions.find((v) => v.stock > 0)?.id
                   }
-                  disabled={p.stock <= 0}
+                  disabled={!available(p, quantities.get(p.id))}
                   onClick={() => {
                     addProduct(p);
                     chooseSize("");
                   }}
                 >
-                  {[p.size, p.colour].filter(Boolean).join(" · ")} · {p.stock}{" "}
-                  left
+                  {[p.size, p.colour].filter(Boolean).join(" · ")} ·{" "}
+                  {available(p, quantities.get(p.id))} left
                 </button>
               ))}
             </div>
