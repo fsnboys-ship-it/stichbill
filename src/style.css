@@ -626,220 +626,6 @@ td[colspan] {
     overflow: visible;
   }
 }
-
-.bill-quantity {
-  display: contents;
-}
-
-.pos {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: start;
-  column-gap: 20px;
-}
-.customer-panel {
-  grid-column: 1/-1;
-}
-.customer-fields {
-  display: grid;
-  align-items: end;
-  gap: 14px;
-  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
-}
-.customer-fields label:last-child {
-  grid-column: 3;
-  grid-row: 1;
-}
-.customer-fields button {
-  min-height: 45px;
-  grid-column: 4;
-  grid-row: 1;
-}
-.customer-fields p {
-  grid-column: 1/-1;
-  margin: 0;
-}
-.item-search {
-  position: relative;
-}
-.item-search svg {
-  position: absolute;
-  left: 14px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--blue);
-}
-.item-search svg:last-child {
-  left: auto;
-  right: 14px;
-  width: 24px;
-  height: 24px;
-}
-.item-search input[aria-label] {
-  padding: 12px 46px;
-  background: #f9fcff;
-  border-color: #aecbea;
-}
-.bill-search-results {
-  display: grid;
-  gap: 4px;
-  max-height: 16rem;
-  overflow: auto;
-  margin-top: 8px;
-}
-.bill-search-results button {
-  justify-content: start;
-  background: var(--pale);
-  color: var(--ink);
-  text-align: left;
-}
-.items-panel > .panel:first-child {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-}
-.items-panel > .panel:first-child > * {
-  grid-column: 1/-1;
-  min-width: 0;
-}
-.items-panel > .panel:first-child > h2 {
-  grid-column: 1;
-  grid-row: 1;
-  margin-bottom: 14px;
-}
-.items-panel > .panel:first-child > .hold-actions {
-  grid-column: 2;
-  grid-row: 1;
-  margin-bottom: 14px;
-}
-.items-panel > .panel:first-child > .hold-actions:has(button:nth-child(2)) {
-  grid-column: 1/-1;
-  grid-row: 2;
-}
-.items-panel .panel > button {
-  justify-self: start;
-  margin-top: 14px;
-}
-.empty-cart {
-  display: grid;
-  justify-items: center;
-  text-align: center;
-  gap: 5px;
-  padding: 36px 0 18px;
-  color: var(--muted);
-  font-size: 0.96rem;
-}
-.empty-cart strong {
-  font-size: 1.1rem;
-}
-.empty-cart svg {
-  width: 42px;
-  height: 42px;
-  color: #739bc6;
-  stroke-width: 1.45;
-  margin-bottom: 7px;
-}
-.bill-column-head,
-.desktop-bill-line {
-  display: grid;
-  grid-template-columns: 1.25fr 1fr 0.5fr 1fr 1.1fr;
-  gap: 10px;
-  align-items: start;
-  overflow-wrap: anywhere;
-}
-.bill-column-head {
-  font-size: 0.9rem;
-  color: var(--muted);
-  font-weight: 600;
-  padding: 14px 0;
-}
-.cartline {
-  border-top: 1px solid var(--line);
-  padding: 14px 0;
-}
-.desktop-bill-line > .actions {
-  display: contents;
-}
-.bill-quantity {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.bill-quantity button {
-  min-width: 30px;
-  min-height: 32px;
-  padding: 3px;
-}
-.bill-sku {
-  display: block;
-  font-weight: 450;
-}
-.bill-pricing,
-.bill-quantity {
-  min-width: 0;
-}
-.bill-pricing {
-  font-size: 0.9rem;
-}
-.cartline input {
-  max-width: 110px;
-}
-.discount-fields {
-  display: grid;
-  grid-template-columns: 1fr 1.25fr;
-  gap: 12px;
-  align-items: center;
-}
-.discount-fields label {
-  margin: 0;
-}
-.discount-fields label:has(input[type="checkbox"]) {
-  grid-column: 2;
-  grid-row: 2;
-}
-.discount-fields small {
-  grid-column: 1/-1;
-}
-.actions[aria-label="Quick discount"] {
-  gap: 6px;
-  align-self: end;
-}
-.actions[aria-label="Quick discount"] button {
-  padding: 9px 10px;
-  min-height: 44px;
-}
-.desktop-bill-summary {
-  margin-top: 18px;
-  border-top: 1px solid var(--line);
-  padding-top: 8px;
-}
-.desktop-bill-summary p,
-.desktop-bill-summary label {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-}
-.desktop-bill-summary input[type="number"] {
-  max-width: 50%;
-  text-align: right;
-}
-.total {
-  border-top: 1px solid var(--line);
-  margin: 18px 0;
-  padding-top: 16px;
-  font-weight: 700;
-  font-size: 1.2rem;
-}
-.total strong {
-  color: var(--green);
-}
-@media (min-width: 1160px) {
-  .pos {
-    grid-template-columns: minmax(0, 1fr) clamp(322px, 27vw, 414px);
-  }
-}
 @media (max-width: 1159px) {
   .overview > div {
     grid-template-columns: 1fr;
@@ -849,17 +635,6 @@ td[colspan] {
     grid-row: auto;
     width: 38px;
     height: 38px;
-  }
-  .customer-fields {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .customer-fields label:last-child {
-    grid-row: 2;
-    grid-column: 1;
-  }
-  .customer-fields button {
-    grid-row: 2;
-    grid-column: 2;
   }
   .dashboard-row {
     grid-template-columns: 1fr;
@@ -961,20 +736,10 @@ td[colspan] {
   .receipt {
     margin-bottom: 16px;
   }
-  .cartline .actions {
-    margin-top: 10px;
-  }
-  .cartline .bill-pricing {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
 }
 @media (max-width: 650px) {
   .metrics,
-  .shortcuts,
-  .discount-fields,
-  .customer-fields {
+  .shortcuts {
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
   }
@@ -985,18 +750,6 @@ td[colspan] {
   }
   .overview .metric-icon {
     grid-row: span 2;
-  }
-  .customer-fields label:last-child,
-  .customer-fields button,
-  .discount-fields label:has(input[type="checkbox"]) {
-    grid-column: auto;
-    grid-row: auto;
-  }
-  .customer-fields button {
-    justify-self: start;
-  }
-  .discount-fields label:has(input[type="checkbox"]) {
-    order: 1;
   }
   .week-chart {
     display: flex;
@@ -1032,32 +785,11 @@ td[colspan] {
   .page-title .primary {
     padding: 10px;
   }
-  .item-search svg:last-child {
-    display: none;
-  }
-  .item-search input[aria-label] {
-    padding-right: 8px;
-    padding-left: 36px;
-  }
-  .item-search svg {
-    left: 9px;
-  }
-  .hold-actions button {
-    padding: 8px;
-  }
   .actions {
     gap: 8px;
   }
 }
 
-.customer-panel summary {
-  color: var(--blue);
-  font-weight: 650;
-  cursor: pointer;
-}
-.customer-panel details[open] summary {
-  margin-bottom: 16px;
-}
 @media (min-width: 1160px) and (max-height: 900px) {
   header {
     min-height: 62px;
@@ -1068,23 +800,6 @@ td[colspan] {
   }
   .section-tabs {
     margin-bottom: 14px;
-  }
-  .pos .panel {
-    padding: 16px 20px;
-    margin-bottom: 14px;
-  }
-  .pos h2 {
-    margin-bottom: 10px;
-  }
-  .desktop-bill-summary {
-    margin-top: 10px;
-  }
-  .desktop-bill-summary p {
-    margin: 6px 0;
-  }
-  .total {
-    margin: 10px 0;
-    padding-top: 10px;
   }
 }
 @media (max-width: 850px) {

@@ -57,6 +57,7 @@ import {
 } from "lucide-react";
 import "@fontsource-variable/dm-sans";
 import "./style.css";
+import "./counter.css";
 
 const navigationIcons: Record<string, LucideIcon> = {
   Dashboard: LayoutDashboard,
@@ -338,6 +339,7 @@ function App() {
       : ["Printing"],
   };
   const selected = tabs[screen]?.includes(tab) ? tab : tabs[screen]?.[0];
+  const counter = screen === "Billing" && selected === "New bill";
   const open = (name: string, nextTab = "") => {
     if (!navigator.onLine) {
       go(name);
@@ -369,7 +371,7 @@ function App() {
   });
 
   return (
-    <div className="layout">
+    <div className={counter ? "layout counter" : "layout"}>
       <aside>
         <img className="app-logo" src="/stitchbill-logo.png" alt="StitchBill" />
         <nav aria-label="Main menu">
@@ -379,9 +381,10 @@ function App() {
               <button
                 aria-current={screen === n ? "page" : undefined}
                 key={n}
+                title={n}
                 onClick={() => open(n)}
               >
-                <Icon /> {n}
+                <Icon /> <span>{n}</span>
               </button>
             );
           })}
@@ -420,6 +423,7 @@ function App() {
       </aside>
       <main>
         <header>
+          {counter && <h1>Billing</h1>}
           <div className="business">
             <Store />
             {s.tenant.name}
@@ -438,17 +442,19 @@ function App() {
             </select>
           </label>
         </header>
-        <div className="page-title">
-          <h1>{screen}</h1>
-          {screen === "Dashboard" && s.user.role !== "staff" && (
-            <button
-              className="primary"
-              onClick={() => open("Billing", "New bill")}
-            >
-              <Plus /> Create a bill
-            </button>
-          )}
-        </div>
+        {!counter && (
+          <div className="page-title">
+            <h1>{screen}</h1>
+            {screen === "Dashboard" && s.user.role !== "staff" && (
+              <button
+                className="primary"
+                onClick={() => open("Billing", "New bill")}
+              >
+                <Plus /> Create a bill
+              </button>
+            )}
+          </div>
+        )}
         <p role="alert">{task.error || problem}</p>
         {tabs[screen] && (
           <div className="section-tabs" aria-label={screen + " sections"}>
@@ -463,7 +469,7 @@ function App() {
             ))}
           </div>
         )}
-        <div key={scope(s) + screen + selected}>
+        <div className="workspace" key={scope(s) + screen + selected}>
           {screen === "Billing" && selected === "Payment register" ? (
             <Register s={s} />
           ) : s.user.role === "staff" ? (

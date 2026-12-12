@@ -837,6 +837,19 @@ test("desktop billing reuses a phone match, holds safely, then reopens a stocked
       .locator(".desktop-bill-line")
       .filter({ hasText: "Checked shirt" });
     await expect(line).toContainText("Shirts");
+    await expect(line.locator(".line-amount")).toHaveText("₹399.00");
+    await page.keyboard.press("F4");
+    await expect(page.getByLabel("Cash received ₹")).toBeFocused();
+    await page.keyboard.press("F2");
+    await expect(search).toBeFocused();
+    await click("UPI");
+    await expect(
+      page.getByRole("combobox", { name: "Payment method", exact: true }),
+    ).toHaveValue("UPI");
+    await click("Cash");
+    await expect(
+      page.getByRole("button", { name: "Complete sale" }),
+    ).toBeInViewport();
     await expect(line).toContainText("M");
     await line.press("Enter");
     await expect(search).toBeFocused();

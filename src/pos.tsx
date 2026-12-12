@@ -5,7 +5,11 @@ import {
   Pause,
   ShoppingBasket,
   Check,
-  Plus,
+  Trash2,
+  Banknote,
+  CreditCard,
+  QrCode,
+  ChevronRight,
 } from "lucide-react";
 import { POSMeasurements } from "./measurements";
 import { useEffect, useRef, useState } from "react";
@@ -36,6 +40,9 @@ export function Receipt({ doc }: { doc: Row }) {
   return (
     <div className="receipt">
       <strong>Invoice {doc.number}</strong>
+      {doc.amount !== undefined && (
+        <span>Sale saved · {money(doc.amount)}</span>
+      )}
       <div className="actions">
         {["A4", "Thermal", "PDF"].map((x) => (
           <a
@@ -124,6 +131,12 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     [receipt, setReceipt] = useState<Row | null>(null),
     [msg, tell] = useState(""),
     productSearch = useRef<HTMLInputElement>(null),
+    cashField = useRef<HTMLInputElement>(null),
+    methodField = useRef<HTMLSelectElement>(null),
+    billList = useRef<HTMLDivElement>(null),
+    [highlight, setHighlight] = useState(-1),
+    paymentPanel = useRef<HTMLDivElement>(null),
+    [showPayShortcut, setShowPayShortcut] = useState(false),
     ref = useRef(false),
     task = useTask();
   useEffect(() => {
@@ -132,6 +145,72 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
   }, []);
+  useEffect(() => {
+    if (desktop || !paymentPanel.current) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      setShowPayShortcut(!entry.isIntersecting);
+    });
+    observer.observe(paymentPanel.current);
+    return () => observer.disconnect();
+  }, [desktop]);
+  useEffect(() => {
+    if (!receipt || !billList.current) return;
+    const success = billList.current.querySelector(".sale-success");
+    if (success) success.scrollIntoView({ block: "nearest" });
+  }, [receipt]);
+
+  function focusPayment() {
+    if (cashField.current) {
+      cashField.current.focus();
+      cashField.current.select();
+    } else {
+      methodField.current?.focus();
+    }
+  }
+  useEffect(() => {
+    if (!ready || !desktop || newCustomer || sizeProduct) return;
+    productSearch.current?.focus();
+    function shortcut(event: KeyboardEvent) {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+        return;
+      if (event.key === "F2") {
+        event.preventDefault();
+        productSearch.current?.select();
+      } else if (event.key === "F4") {
+        event.preventDefault();
+        focusPayment();
+      }
+    }
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, [ready, desktop, newCustomer, sizeProduct]);
+  function resetSearch() {
+    q("");
+    setHighlight(-1);
+    moreTiles(48);
+  }
+  function addProduct(product: Row) {
+    if (product.stock <= 0) {
+      tell("This item is out of stock.");
+      productSearch.current?.select();
+      return;
+    }
+    change(product.id, 1);
+    setReceipt(null);
+    resetSearch();
+    tell("");
+    productSearch.current?.focus();
+    requestAnimationFrame(() => {
+      const row = billList.current?.querySelector(
+        '[data-item="' + product.id + '"]',
+      );
+      row?.scrollIntoView({ block: "nearest" });
+    });
+  }
+  function selectGroup(group: Row[]) {
+    if (group.length === 1) addProduct(group[0]);
+    else chooseSize(group[0].product);
+  }
   const variants = s.products.filter(
       (p) => p.active !== 0 && p.style_active !== 0,
     ),
@@ -211,7 +290,8 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
         if (item.problem) break;
         try {
           const result = await api("doc", item.body);
-          setReceipt(result);
+          setReceipt({ ...result, amount: item.body.expectedTotal });
+          tell("");
           setQ(
             await queueUpdate(key + "/queue", (q) =>
               q.filter((x) => x.body.key !== item.body.key),
@@ -293,12 +373,15 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     error = "Check quantities and discounts.";
   }
   const total = prices.reduce((a, v) => a + v.total, 0),
-    matched = variants.filter((p) =>
-      [p.name, p.sku, p.barcode, p.size, p.colour]
-        .join(" ")
-        .toLowerCase()
-        .includes(query.toLowerCase()),
-    );
+    term = query.trim().toLowerCase(),
+    matched = !term
+      ? []
+      : variants.filter((p) =>
+          [p.name, p.sku, p.barcode, p.size, p.colour]
+            .join(" ")
+            .toLowerCase()
+            .includes(term),
+        );
   const byStyle = new Map<string, Row[]>();
   for (const p of matched) {
     const group = byStyle.get(p.product);
@@ -307,6 +390,14 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
   }
   const groups = [...byStyle.values()];
   const sizeOptions = variants.filter((p) => p.product === sizeProduct);
+  const problemLine = detailed.find((l) => !l.id || l.qty > l.stock);
+  if (problemLine)
+    error = problemLine.id
+      ? problemLine.name +
+        " · Only " +
+        problemLine.stock +
+        " in stock. Reduce the quantity."
+      : "This item is unavailable. Remove it from the bill.";
   const customers = s.contacts.filter(
     (p) =>
       p.kind === "customer" &&
@@ -350,7 +441,6 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
   async function checkout() {
     if (!cart.length || error) throw Error("Add an item and check discounts");
     if (
-      desktop &&
       method === "cash" &&
       (!Number.isSafeInteger(inputCash) || inputCash < total)
     )
@@ -435,7 +525,11 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     setOfferCode("");
     searchCustomer("");
     setReceipt(null);
-    tell("Pending sync. An invoice number appears after confirmation.");
+    pay("cash");
+    interstate(false);
+    resetSearch();
+    tell("");
+    if (desktop) productSearch.current?.focus();
     await sync();
   }
   const customerControls = (
@@ -465,6 +559,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
           {visibleCustomers.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name}
+              {p.phone ? " · " + p.phone : ""}
             </option>
           ))}
         </select>
@@ -481,10 +576,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
           More than one customer has this number. Choose the correct customer.
         </p>
       )}
-      {desktop && phoneMatches.length === 1 && !!party && (
-        <p role="status">Existing customer selected.</p>
-      )}
-      {party && <p>{customer?.phone}</p>}
+
       <label>
         Salesperson
         <select value={seller} onChange={(e) => chooseSeller(e.target.value)}>
@@ -516,71 +608,94 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
         </div>
         <div className="items-panel">
           <Panel title="Current bill">
+            <div className="counter-hints">
+              <button onClick={() => productSearch.current?.select()}>
+                Search <kbd>F2</kbd>
+              </button>
+              <button onClick={focusPayment}>
+                Payment <kbd>F4</kbd>
+              </button>
+            </div>
             <div className="item-search">
               <Search />
               <input
+                disabled={!ready}
                 ref={productSearch}
                 aria-label="Search products"
                 placeholder="Search or scan barcode"
                 value={query}
                 onChange={(e) => {
                   q(e.target.value);
+                  tell("");
+                  setHighlight(-1);
                   moreTiles(48);
                 }}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    const v = variants.find(
-                      (v) => v.barcode === query || v.sku === query,
+                  if (e.key === "Escape") resetSearch();
+                  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                    e.preventDefault();
+                    const next = Math.max(
+                      0,
+                      Math.min(
+                        Math.min(groups.length, tileLimit) - 1,
+                        highlight + (e.key === "ArrowDown" ? 1 : -1),
+                      ),
                     );
-                    if (v) {
-                      change(v.id, 1);
-                      q("");
-                    }
+                    setHighlight(next);
+                    document
+                      .getElementById("match-" + next)
+                      ?.scrollIntoView({ block: "nearest" });
                   }
+                  if (e.key !== "Enter" || !term || e.nativeEvent.isComposing)
+                    return;
+                  e.preventDefault();
+                  const exact = matched.find(
+                    (v) => v.barcode === query.trim() || v.sku === query.trim(),
+                  );
+                  if (highlight >= 0 && groups[highlight])
+                    selectGroup(groups[highlight]);
+                  else if (exact) addProduct(exact);
+                  else if (groups.length === 1) selectGroup(groups[0]);
                 }}
               />
               <ScanBarcode />
-            </div>
-            {query.trim() && (
-              <div className="bill-search-results">
-                {groups.slice(0, tileLimit).map((group) => {
-                  const p = group[0];
-                  return (
-                    <button
-                      key={p.product}
-                      disabled={group.every((v) => v.stock <= 0)}
-                      onClick={() => {
-                        if (group.length > 1) chooseSize(p.product);
-                        else {
-                          change(p.id, 1);
-                          q("");
-                          productSearch.current?.focus();
-                        }
-                      }}
-                    >
-                      {p.name} ·{" "}
-                      {group.length > 1
-                        ? group.length + " size options"
-                        : [p.size, p.colour].filter(Boolean).join(" · ")}{" "}
-                      · {money(p.price)}
+              {term && (
+                <div className="bill-search-results">
+                  {groups.slice(0, tileLimit).map((group, index) => {
+                    const p = group[0];
+                    const stock = group.reduce((sum, v) => sum + v.stock, 0);
+                    return (
+                      <button
+                        key={p.product}
+                        id={"match-" + index}
+                        className={index === highlight ? "highlighted" : ""}
+                        disabled={stock <= 0}
+                        onClick={() => selectGroup(group)}
+                      >
+                        <span>
+                          <strong>{p.name}</strong>
+                          <small>
+                            {group.length > 1
+                              ? group.length + " size options"
+                              : [p.sku, p.size, p.colour]
+                                  .filter(Boolean)
+                                  .join(" · ")}{" "}
+                            · {stock} left
+                          </small>
+                        </span>
+                        <b>{money(p.price)}</b>
+                      </button>
+                    );
+                  })}
+                  {groups.length > tileLimit && (
+                    <button onClick={() => moreTiles(tileLimit + 48)}>
+                      More products
                     </button>
-                  );
-                })}
-                {groups.length > tileLimit && (
-                  <button onClick={() => moreTiles(tileLimit + 48)}>
-                    More products
-                  </button>
-                )}
-                {!groups.length && <p>No matching products.</p>}
-              </div>
-            )}
-            {customer && (
-              <POSMeasurements
-                key={s.branch + "/" + customer.id}
-                branch={s.branch}
-                customer={customer.id}
-              />
-            )}
+                  )}
+                  {!groups.length && <p>No matching products.</p>}
+                </div>
+              )}
+            </div>
             <div className="actions hold-actions">
               <button
                 disabled={!cart.length}
@@ -608,6 +723,8 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                         },
                       ]),
                     );
+                    resetSearch();
+                    interstate(false);
                     setCart([]);
                     pick("");
                     disc(0);
@@ -628,6 +745,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                   disabled={!!cart.length}
                   onClick={() =>
                     task.run(async () => {
+                      resetSearch();
                       setCart(h.cart);
                       pick(h.party);
                       disc(h.discount);
@@ -651,148 +769,210 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                 </button>
               ))}
             </div>
-            {!detailed.length && !query.trim() && (
-              <div className="empty-cart">
-                <ShoppingBasket />
-                <strong>No items yet</strong>
-                <span>Scan a barcode or search above to add an item.</span>
-              </div>
-            )}
-            {desktop && !!detailed.length && (
-              <div className="bill-column-head" aria-hidden="true">
-                <span>Product</span>
-                <span>Category</span>
-                <span>Size</span>
-                <span>Qty</span>
-                <span>Price / discounts</span>
-              </div>
-            )}
-            {detailed.map((l) => (
-              <div
-                className={"cartline" + (desktop ? " desktop-bill-line" : "")}
-                key={l.variant}
-                tabIndex={desktop ? 0 : undefined}
-                onKeyDown={(ev) => {
-                  if (
-                    desktop &&
-                    ev.key === "Enter" &&
-                    !(ev.target instanceof HTMLButtonElement)
-                  ) {
-                    ev.preventDefault();
-                    productSearch.current?.focus();
-                  }
-                }}
-              >
-                <strong>
-                  {l.name}
-                  {!desktop && " · " + l.size}
-                  {desktop && <small className="bill-sku">{l.sku}</small>}
-                </strong>
-                {desktop && (
-                  <>
-                    <span>{l.category}</span>
-                    <span>{l.size}</span>
-                  </>
-                )}
-                <div className="actions">
-                  <div className="bill-quantity">
-                    <button
-                      aria-label={"Decrease quantity " + l.sku}
-                      onClick={() => change(l.variant, -1)}
-                    >
-                      −
-                    </button>
-                    {(l.scale ?? 1) > 1 ? (
+            <div className="bill-list" ref={billList}>
+              {receipt && !cart.length && !term && (
+                <div className="sale-success">
+                  <Receipt key={receipt.id} doc={receipt} />
+                  <button
+                    className="primary"
+                    onClick={() => {
+                      setReceipt(null);
+                      productSearch.current?.focus();
+                    }}
+                  >
+                    Next bill <ChevronRight />
+                  </button>
+                </div>
+              )}
+              {!cart.length && !term && !receipt && !queue.length && (
+                <div className="empty-cart">
+                  <ShoppingBasket />
+                  <strong>Ready for your first item</strong>
+                  <span>Scan a barcode or type a product name above.</span>
+                </div>
+              )}
+              {!!detailed.length && (
+                <div className="bill-column-head" aria-hidden="true">
+                  <span>Item / size</span>
+                  <span>Qty</span>
+                  <span>Price ₹</span>
+                  <span>Disc. ₹</span>
+                  <span>Amount</span>
+                  <span />
+                </div>
+              )}
+              {detailed.map((l, index) => {
+                const updateLine = (values: Partial<Cart[number]>) =>
+                  setCart((lines) =>
+                    lines.map((line) =>
+                      line.variant === l.variant
+                        ? { ...line, ...values }
+                        : line,
+                    ),
+                  );
+                return (
+                  <div
+                    key={l.variant}
+                    data-item={l.variant}
+                    className={
+                      "cartline" + (desktop ? " desktop-bill-line" : "")
+                    }
+                    tabIndex={desktop ? 0 : undefined}
+                    onKeyDown={(ev) => {
+                      if (
+                        ev.key === "Enter" &&
+                        !(ev.target instanceof HTMLButtonElement)
+                      ) {
+                        ev.preventDefault();
+                        productSearch.current?.focus();
+                      }
+                    }}
+                  >
+                    <div className="item-name">
+                      <strong>{l.name || "Unavailable item"}</strong>
+                      <small>
+                        {[l.size, l.colour, l.category, l.sku]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </small>
+                    </div>
+                    <div className="bill-quantity">
+                      <button
+                        aria-label={"Decrease quantity " + l.sku}
+                        onClick={() => change(l.variant, -1)}
+                      >
+                        −
+                      </button>
                       <input
                         aria-label={"Quantity " + l.sku}
                         type="number"
-                        step={1 / l.scale}
-                        min={1 / l.scale}
-                        value={l.qty}
+                        step={1 / (l.scale ?? 1)}
+                        min={1 / (l.scale ?? 1)}
+                        value={l.qty || ""}
+                        onFocus={(e) => e.target.select()}
                         onChange={(e) =>
-                          setCart((c) =>
-                            c.map((i) =>
-                              i.variant === l.variant
-                                ? { ...i, qty: Number(e.target.value) }
-                                : i,
-                            ),
-                          )
+                          updateLine({ qty: Number(e.target.value) })
                         }
                       />
-                    ) : (
-                      l.qty
-                    )}
-                    <button
-                      aria-label={"Increase quantity " + l.sku}
-                      onClick={() => change(l.variant, 1)}
-                    >
-                      +
-                    </button>
-                  </div>
-                  <div className="bill-pricing">
-                    {desktop && s.user.role === "cashier" && (
-                      <span>{money(l.price)}</span>
-                    )}
-                    {s.user.role !== "cashier" && (
-                      <span>
-                        Unit price ₹{" "}
+                      <button
+                        aria-label={"Increase quantity " + l.sku}
+                        onClick={() => change(l.variant, 1)}
+                      >
+                        +
+                      </button>
+                    </div>
+                    <label>
+                      <span>Price ₹</span>
+                      {s.user.role === "cashier" ? (
+                        money(l.price ?? 0)
+                      ) : (
                         <input
                           aria-label={"Unit price " + l.sku}
                           type="number"
                           step=".01"
                           min="0"
-                          value={l.price / 100}
+                          value={(l.price ?? 0) / 100}
+                          onFocus={(e) => e.target.select()}
                           onChange={(e) =>
-                            setCart((c) =>
-                              c.map((i) =>
-                                i.variant === l.variant
-                                  ? {
-                                      ...i,
-                                      priceOverride: Math.round(
-                                        Number(e.target.value) * 100,
-                                      ),
-                                    }
-                                  : i,
+                            updateLine({
+                              priceOverride: Math.round(
+                                Number(e.target.value) * 100,
                               ),
-                            )
+                            })
                           }
                         />
-                      </span>
-                    )}
+                      )}
+                    </label>
                     <label>
-                      Line discount ₹
+                      <span>Line discount ₹</span>
                       <input
                         type="number"
+                        step=".01"
                         min="0"
                         value={l.discount / 100}
+                        onFocus={(e) => e.target.select()}
                         onChange={(e) =>
-                          setCart((c) =>
-                            c.map((i) =>
-                              i === cart.find((x) => x.variant === l.variant)
-                                ? {
-                                    ...i,
-                                    discount: Math.round(
-                                      Number(e.target.value) * 100,
-                                    ),
-                                  }
-                                : i,
-                            ),
-                          )
+                          updateLine({
+                            discount: Math.round(Number(e.target.value) * 100),
+                          })
                         }
                       />
                     </label>
+                    <strong className="line-amount">
+                      {prices[index] ? money(prices[index].total) : "—"}
+                    </strong>
+                    <button
+                      className="remove-item"
+                      title="Remove item"
+                      aria-label={"Remove " + (l.sku || l.variant)}
+                      onClick={() =>
+                        setCart((lines) =>
+                          lines.filter((line) => line.variant !== l.variant),
+                        )
+                      }
+                    >
+                      <Trash2 />
+                    </button>
                   </div>
-                </div>
-              </div>
-            ))}
-            {desktop && !!detailed.length && (
-              <button
-                type="button"
-                onClick={() => productSearch.current?.focus()}
-              >
-                <Plus /> Add next product
-              </button>
-            )}
+                );
+              })}
+              {queue.map((i) => (
+                <Panel key={i.body.key} title="Pending sale">
+                  <p>
+                    {i.problem ??
+                      "Pending sync: waiting for server confirmation"}
+                  </p>
+                  <button
+                    onClick={() =>
+                      task.run(async () => {
+                        setQ(
+                          await queueUpdate(key + "/queue", (q) =>
+                            q.map((x) =>
+                              x.body.key === i.body.key ? { body: x.body } : x,
+                            ),
+                          ),
+                        );
+                        await sync();
+                      })
+                    }
+                  >
+                    Retry
+                  </button>
+                  {i.problem && (
+                    <button
+                      onClick={() =>
+                        task.run(async () => {
+                          if (cart.length)
+                            throw Error("Clear the current cart first");
+                          setCart(i.body.lines);
+                          pick(i.body.party ?? "");
+                          disc(i.body.discount);
+                          interstate(i.body.interstate);
+                          setOfferCode(i.body.offerCode ?? "");
+                          setQ(
+                            await queueUpdate(key + "/queue", (q) =>
+                              q.filter((x) => x.body.key !== i.body.key),
+                            ),
+                          );
+                          tell(
+                            "Review the draft and payment before submitting again.",
+                          );
+                        })
+                      }
+                    >
+                      Review declined draft
+                    </button>
+                  )}
+                </Panel>
+              ))}
+              {customer && (
+                <POSMeasurements
+                  key={s.branch + "/" + customer.id}
+                  branch={s.branch}
+                  customer={customer.id}
+                />
+              )}
+            </div>
           </Panel>
           <Panel title="Discounts and tax">
             <div className="discount-fields">
@@ -854,83 +1034,117 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
             </div>
           </Panel>
         </div>
-        <div className="payment-panel">
+        {!desktop && showPayShortcut && !!cart.length && (
+          <button
+            className="jump-payment"
+            onClick={() =>
+              paymentPanel.current?.scrollIntoView({ block: "end" })
+            }
+          >
+            Payment · {money(total)} <ChevronRight />
+          </button>
+        )}
+        <div className="payment-panel" ref={paymentPanel}>
           <Panel title="Payment summary">
-            <label>
-              Payment
-              <select value={method} onChange={(e) => pay(e.target.value)}>
-                {[
-                  "cash",
-                  "UPI",
-                  "card",
-                  "bank",
-                  "credit",
-                  "store credit",
-                  "split",
-                  "mixed",
-                ].map((x) => (
-                  <option key={x}>{x}</option>
-                ))}
-              </select>
-            </label>
-            {customerDiscount > 0 && (
-              <p>Customer discount {money(customerDiscount)}</p>
-            )}
-            {method === "mixed" && (
-              <>
-                {["cash", "UPI", "card", "bank", "wallet"].map((m) => (
-                  <label key={m}>
-                    {m === "wallet" ? "Store credit" : m} ₹
+            <div className="payment-body">
+              <div className="pay-options">
+                {["cash", "UPI", "card"].map((value, i) => {
+                  const Icon = [Banknote, QrCode, CreditCard][i];
+                  return (
+                    <button
+                      key={value}
+                      aria-pressed={method === value}
+                      onClick={() => pay(value)}
+                    >
+                      <Icon />
+                      {value === "UPI"
+                        ? value
+                        : value === "cash"
+                          ? "Cash"
+                          : "Card"}
+                    </button>
+                  );
+                })}
+              </div>
+              <label className="pay-select">
+                <span>Payment method</span>
+                <select
+                  aria-label="Payment method"
+                  ref={methodField}
+                  value={method}
+                  onChange={(e) => pay(e.target.value)}
+                >
+                  {[
+                    "cash",
+                    "UPI",
+                    "card",
+                    "bank",
+                    "credit",
+                    "store credit",
+                    "split",
+                    "mixed",
+                  ].map((x) => (
+                    <option key={x}>{x}</option>
+                  ))}
+                </select>
+              </label>
+              {customerDiscount > 0 && (
+                <p>Customer discount {money(customerDiscount)}</p>
+              )}
+              {method === "mixed" && (
+                <>
+                  {["cash", "UPI", "card", "bank", "wallet"].map((m) => (
+                    <label key={m}>
+                      {m === "wallet" ? "Store credit" : m} ₹
+                      <input
+                        type="number"
+                        min="0"
+                        step=".01"
+                        value={(tenders[m] ?? 0) / 100}
+                        onChange={(e) =>
+                          setTenders({
+                            ...tenders,
+                            [m]: Math.max(
+                              0,
+                              Math.round(Number(e.target.value) * 100),
+                            ),
+                          })
+                        }
+                      />
+                    </label>
+                  ))}
+                  <p>
+                    Unpaid balance{" "}
+                    {money(
+                      total - Object.values(tenders).reduce((a, b) => a + b, 0),
+                    )}
+                  </p>
+                </>
+              )}
+              {method === "split" && (
+                <>
+                  <label>
+                    Cash portion ₹
                     <input
                       type="number"
-                      min="0"
-                      step=".01"
-                      value={(tenders[m] ?? 0) / 100}
-                      onChange={(e) =>
-                        setTenders({
-                          ...tenders,
-                          [m]: Math.max(
-                            0,
-                            Math.round(Number(e.target.value) * 100),
-                          ),
-                        })
-                      }
+                      value={part / 100}
+                      onChange={(e) => split(Math.round(+e.target.value * 100))}
                     />
                   </label>
-                ))}
-                <p>
-                  Unpaid balance{" "}
-                  {money(
-                    total - Object.values(tenders).reduce((a, b) => a + b, 0),
-                  )}
-                </p>
-              </>
-            )}
-            {method === "split" && (
-              <>
-                <label>
-                  Cash portion ₹
-                  <input
-                    type="number"
-                    value={part / 100}
-                    onChange={(e) => split(Math.round(+e.target.value * 100))}
-                  />
-                </label>
-                <label>
-                  Remainder
-                  <select
-                    value={second}
-                    onChange={(e) => other(e.target.value)}
-                  >
-                    {["credit", "UPI", "card"].map((v) => (
-                      <option key={v}>{v}</option>
-                    ))}
-                  </select>
-                </label>
-              </>
-            )}
-            {desktop && (
-              <div className="desktop-bill-summary">
+                  <label>
+                    Remainder
+                    <select
+                      value={second}
+                      onChange={(e) => other(e.target.value)}
+                    >
+                      {["credit", "UPI", "card"].map((v) => (
+                        <option key={v}>{v}</option>
+                      ))}
+                    </select>
+                  </label>
+                </>
+              )}
+              <div className="bill-summary">
                 <p>
                   Subtotal <strong>{money(catalogueSubtotal)}</strong>
                 </p>
@@ -955,6 +1169,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                   <label>
                     Cash received ₹
                     <input
+                      ref={cashField}
                       type="number"
                       min="0"
                       step=".01"
@@ -964,10 +1179,11 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                     />
                   </label>
                 )}
-                <p>
-                  {method === "cash" ? "Cash received" : "Payment applied"}{" "}
-                  <strong>{money(received)}</strong>
-                </p>
+                {method !== "cash" && (
+                  <p>
+                    Payment applied <strong>{money(received)}</strong>
+                  </p>
+                )}
                 {method === "cash" && (
                   <p>
                     Change due{" "}
@@ -979,33 +1195,41 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                   <strong>{money(Math.max(0, total - received))}</strong>
                 </p>
               </div>
-            )}
-            <div className="total">
-              Total <strong>{money(total)}</strong>
             </div>
-            <button
-              disabled={!ready || task.busy || !cart.length}
-              onClick={() => task.run(checkout)}
-            >
-              <Check /> Complete sale
-            </button>
-            <p role="status">{error || task.error || (!receipt && msg)}</p>
+            <div className="checkout-footer">
+              <div className="total">
+                Total <strong>{money(total)}</strong>
+              </div>
+              <button
+                disabled={!ready || task.busy || !cart.length}
+                onClick={() => task.run(checkout)}
+              >
+                <Check /> Complete sale
+              </button>
+              <p role="status">{error || task.error || msg}</p>
+            </div>
           </Panel>
         </div>
       </div>
       {sizeProduct && (
         <div className="modal-backdrop" role="presentation">
           <Panel title={"Choose size · " + sizeOptions[0]?.name}>
-            <div className="actions">
+            <div
+              className="actions"
+              onKeyDown={(ev) => {
+                if (ev.key === "Escape") chooseSize("");
+              }}
+            >
               {sizeOptions.map((p) => (
                 <button
                   key={p.id}
+                  autoFocus={
+                    desktop && p.id === sizeOptions.find((v) => v.stock > 0)?.id
+                  }
                   disabled={p.stock <= 0}
                   onClick={() => {
-                    change(p.id, 1);
+                    addProduct(p);
                     chooseSize("");
-                    q("");
-                    productSearch.current?.focus();
                   }}
                 >
                   {[p.size, p.colour].filter(Boolean).join(" · ")} · {p.stock}{" "}
@@ -1077,50 +1301,6 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
           </Panel>
         </div>
       )}
-      {receipt && <Receipt doc={receipt} />}{" "}
-      {queue.map((i) => (
-        <Panel key={i.body.key} title="Pending sale">
-          <p>{i.problem ?? "Pending sync: waiting for server confirmation"}</p>
-          <button
-            onClick={() =>
-              task.run(async () => {
-                setQ(
-                  await queueUpdate(key + "/queue", (q) =>
-                    q.map((x) =>
-                      x.body.key === i.body.key ? { body: x.body } : x,
-                    ),
-                  ),
-                );
-                await sync();
-              })
-            }
-          >
-            Retry
-          </button>
-          {i.problem && (
-            <button
-              onClick={() =>
-                task.run(async () => {
-                  if (cart.length) throw Error("Clear the current cart first");
-                  setCart(i.body.lines);
-                  pick(i.body.party ?? "");
-                  disc(i.body.discount);
-                  interstate(i.body.interstate);
-                  setOfferCode(i.body.offerCode ?? "");
-                  setQ(
-                    await queueUpdate(key + "/queue", (q) =>
-                      q.filter((x) => x.body.key !== i.body.key),
-                    ),
-                  );
-                  tell("Review the draft and payment before submitting again.");
-                })
-              }
-            >
-              Review declined draft
-            </button>
-          )}
-        </Panel>
-      ))}
     </>
   );
 }
