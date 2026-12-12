@@ -1,0 +1,524 @@
+/* Shared shop navigation and page controls */
+.layout {
+  --space: clamp(16px, 2.2vw, 36px);
+  --quiet: #51627c;
+  --action-shadow: 0 3px 7px #0a53be1c, inset 0 1px 0 #ffffff23;
+  grid-template-columns: 226px minmax(0, 1fr);
+  letter-spacing: -0.012em;
+}
+.layout main {
+  max-width: 1920px;
+}
+.layout .panel,
+.layout .metrics > div {
+  border-radius: 16px;
+}
+.layout h2 {
+  font-size: 1.15rem;
+  letter-spacing: -0.035em;
+}
+.layout button {
+  letter-spacing: -0.012em;
+  transition:
+    background-color 0.14s,
+    color 0.14s,
+    box-shadow 0.14s,
+    filter 0.14s;
+}
+.layout button:active:not(:disabled) {
+  filter: brightness(0.89);
+}
+.layout input:not([type="checkbox"], [type="radio"]),
+.layout select,
+.layout textarea {
+  border-color: #d8e1ee;
+  border-radius: 9px;
+}
+.layout :is(input, select, textarea):focus-visible {
+  outline: 3px solid #dbeaff;
+  border-color: #619bf4;
+}
+.layout input::placeholder {
+  color: #8391a7;
+}
+.layout input[type="checkbox"] {
+  accent-color: var(--blue);
+}
+.layout aside {
+  gap: 16px;
+  padding: 0 14px 16px;
+}
+.brand {
+  height: 80px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.brand .app-logo {
+  width: 164px;
+}
+.layout nav {
+  gap: 6px;
+}
+.layout nav button {
+  padding: 11px 14px;
+  min-height: 46px;
+  color: #52617a;
+  font-weight: 550;
+  gap: 13px;
+  border-radius: 11px;
+}
+.layout nav button svg {
+  width: 21px;
+  height: 21px;
+}
+.layout nav button[aria-current] {
+  color: white;
+  background: linear-gradient(104deg, #1358d4, #2673ef);
+  box-shadow: 0 3px 9px #1261d324;
+  font-weight: 650;
+}
+.layout nav button:hover:not([aria-current]) {
+  background: #f0f5fe;
+  color: #145abe;
+}
+.layout .account {
+  padding: 16px 2px 0;
+}
+.layout .account strong {
+  font-size: 0.98rem;
+}
+.layout .account small {
+  font-size: 0.82rem;
+}
+.avatar {
+  background: #e0f4ef;
+  color: #047358;
+  box-shadow: inset 0 0 0 1px #0873580a;
+}
+.account button:hover,
+.nav-toggle:hover {
+  color: var(--blue);
+  background: var(--pale);
+}
+.layout main > header {
+  flex-wrap: nowrap;
+  gap: 16px;
+  padding-block: 11px;
+  min-height: 68px;
+}
+.layout header h1 {
+  font-size: 1.5rem;
+}
+.nav-toggle {
+  height: 36px;
+  min-height: 36px;
+  width: 36px;
+  padding: 0;
+  color: var(--quiet);
+  background: #f3f6fb;
+}
+.layout .business {
+  gap: 8px;
+  margin-right: auto;
+  font-size: 1rem;
+  color: var(--quiet);
+  font-weight: 600;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.business svg {
+  width: 18px;
+  height: 18px;
+}
+.shop-status,
+.shop-status time,
+.shop-status span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  font-size: 0.88rem;
+  font-weight: 550;
+  color: var(--muted);
+}
+.shop-status {
+  gap: 18px;
+}
+.shop-status time svg {
+  width: 16px;
+  height: 16px;
+}
+.shop-status span {
+  color: var(--green);
+}
+.shop-status span::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 4px #05936310;
+}
+.shop-status .disconnected {
+  color: #b34119;
+}
+.layout .branch {
+  gap: 8px;
+}
+.layout .branch select {
+  font-size: 0.94rem;
+  min-height: 40px;
+  background-color: #f7f9fc;
+  font-weight: 600;
+  max-width: min(300px, 29vw);
+}
+.layout .page-title {
+  margin: 22px 0 20px;
+}
+.layout .page-title h1 {
+  font-size: clamp(1.55rem, 2vw, 2rem);
+}
+.page-title .primary,
+.auth form button,
+.checkout-footer button {
+  background: linear-gradient(110deg, #00865f, #039b72);
+  box-shadow: 0 3px 7px #047e591a;
+}
+.layout .section-tabs {
+  border-bottom: 1px solid #dce5f0;
+  gap: 5px;
+}
+.layout .section-tabs button {
+  font-weight: 550;
+  font-size: 0.96rem;
+  gap: 8px;
+  border-bottom-width: 2px;
+  padding: 12px 14px;
+  color: #536680;
+}
+.layout .section-tabs button[aria-current] {
+  color: var(--blue);
+  font-weight: 700;
+}
+.section-tabs button svg {
+  width: 17px;
+  height: 17px;
+}
+.layout .section-tabs button:hover {
+  background: #eaf1fb;
+  filter: none;
+  border-radius: 8px 8px 0 0;
+}
+.layout .scroll {
+  border: 1px solid var(--line);
+  border-radius: 11px;
+}
+.layout th {
+  background: #f4f7fb;
+  color: #53647c;
+  font-weight: 650;
+}
+.layout tr:last-child td {
+  border-bottom: none;
+}
+.layout .form > button:not(.link) {
+  box-shadow: var(--action-shadow);
+}
+/* Dashboard */
+.overview > div {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 24px;
+}
+.overview > div:first-child {
+  background: linear-gradient(108deg, #0e50bd, #2277ed);
+  border-color: transparent;
+  box-shadow: 0 6px 14px #0e50bd1a;
+}
+.overview > div:first-child::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: repeating-radial-gradient(
+    ellipse 77% 120% at 125% 120%,
+    transparent 0 12px,
+    #fff2 13px,
+    transparent 14px
+  );
+  mask-image: linear-gradient(90deg, transparent 40%, black);
+}
+.overview > div:first-child strong,
+.overview > div:first-child small {
+  color: white;
+}
+.overview .metric-icon.green {
+  background: #ffffff24;
+  color: white;
+}
+.overview small {
+  font-size: 0.93rem;
+}
+.overview strong {
+  font-weight: 720;
+}
+.dashboard-row > .panel {
+  display: flex;
+  flex-direction: column;
+}
+.dashboard-row h2 {
+  margin: 0 0 14px;
+}
+.dashboard-row .panel:first-child h2 {
+  margin-bottom: 0;
+}
+.weekly-total {
+  font-size: 1.55rem;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  color: var(--ink);
+  margin-bottom: 10px;
+}
+.week-chart {
+  height: 192px;
+  flex: 1;
+  min-height: 184px;
+}
+.week-chart .week-bar {
+  background: linear-gradient(#3784fa, #175dd2);
+  border-radius: 8px 8px 2px 2px;
+}
+.week-chart > div:last-child .week-bar:not(.negative) {
+  background: linear-gradient(#17b78a, #04825e);
+}
+.week-chart > div .week-bar.negative {
+  background: #dc4e65;
+}
+.shortcuts {
+  flex: 1;
+}
+.shortcuts button {
+  background: white;
+  border: 1px solid #e4ebf3;
+  border-radius: 11px;
+  padding: 10px 12px;
+  font-weight: 600;
+}
+.shortcuts button svg:first-child {
+  padding: 7px;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--pale);
+}
+.shortcuts button:nth-child(2) svg:first-child {
+  color: #007658;
+  background: #e5f8f1;
+}
+.shortcuts button:nth-child(3) svg:first-child {
+  color: #7453c1;
+  background: #f2eeff;
+}
+.shortcuts button:nth-child(4) svg:first-child {
+  color: #ad6710;
+  background: #fff4e2;
+}
+.shortcuts button:hover {
+  background: #f7faff;
+  border-color: #c1d9fb;
+  filter: none;
+}
+@media (min-width: 851px) {
+  .layout.compact {
+    grid-template-columns: 76px minmax(0, 1fr);
+  }
+  .layout.compact aside {
+    padding-inline: 10px;
+  }
+  .layout.compact .brand .app-logo {
+    width: 38px;
+    height: 54px;
+    object-fit: cover;
+    object-position: 12% center;
+  }
+  .layout.compact nav button {
+    justify-content: center;
+  }
+  .layout.compact nav button span,
+  .layout.compact .account > div {
+    display: none;
+  }
+  .layout.compact .account {
+    flex-direction: column;
+  }
+  .layout.compact .account button {
+    margin: auto;
+  }
+  .layout:not(.compact) nav button[data-page="Inventory"],
+  .layout:not(.compact) nav button[data-page="Settings"] {
+    margin-top: 15px;
+    position: relative;
+  }
+  .layout:not(.compact)
+    nav
+    button:is([data-page="Inventory"], [data-page="Settings"])::before {
+    content: "";
+    position: absolute;
+    top: -11px;
+    left: 12px;
+    right: 12px;
+    border-top: 1px solid #edf1f7;
+  }
+}
+@media (min-width: 851px) and (max-width: 1159px) {
+  .layout {
+    grid-template-columns: 76px minmax(0, 1fr);
+  }
+  .layout aside {
+    padding-inline: 10px;
+  }
+  .layout .brand .app-logo {
+    width: 38px;
+    height: 54px;
+    object-fit: cover;
+    object-position: 12% center;
+  }
+  .layout nav button {
+    justify-content: center;
+  }
+  .layout nav button span,
+  .layout .account > div,
+  .nav-toggle {
+    display: none;
+  }
+  .layout .account {
+    flex-direction: column;
+  }
+  .layout .account button {
+    margin: auto;
+  }
+  .layout .section-tabs button {
+    padding-inline: 9px;
+    font-size: 0.9rem;
+    gap: 5px;
+  }
+  .shop-status time {
+    display: none;
+  }
+}
+@media (min-width: 851px) and (max-height: 770px) {
+  .layout .brand {
+    height: 66px;
+  }
+  .layout nav button {
+    min-height: 41px;
+    padding-block: 9px;
+  }
+  .layout main > header {
+    min-height: 58px;
+    padding-block: 8px;
+  }
+  .layout aside {
+    gap: 8px;
+  }
+  .layout .section-tabs button {
+    padding-block: 9px;
+  }
+}
+@media (max-width: 850px) {
+  .nav-toggle,
+  .shop-status time,
+  .layout .branch span {
+    display: none;
+  }
+  .layout {
+    --space: 14px;
+  }
+  .layout aside {
+    padding: 4px var(--space) 8px;
+    gap: 3px;
+  }
+  .layout .brand {
+    height: 52px;
+    justify-content: start;
+  }
+  .layout .brand .app-logo {
+    width: 134px;
+  }
+  .layout .account {
+    padding: 0;
+  }
+  .layout nav {
+    gap: 4px;
+    scrollbar-width: none;
+  }
+  .layout nav button {
+    padding: 9px 12px;
+    min-height: 42px;
+    gap: 7px;
+    font-size: 0.92rem;
+  }
+  .layout nav button svg {
+    width: 18px;
+    height: 18px;
+  }
+  .layout nav button[aria-current] {
+    box-shadow: none;
+  }
+  .layout main > header {
+    min-height: 52px;
+    padding-block: 8px;
+    gap: 9px;
+  }
+  .layout header h1 {
+    font-size: 1.25rem;
+  }
+  .layout .branch {
+    flex: 1;
+    gap: 0;
+  }
+  .layout .branch select {
+    width: auto;
+    max-width: 100%;
+    font-size: 0.88rem;
+    padding: 7px;
+  }
+  .layout .business {
+    font-size: 0.93rem;
+  }
+  .layout .section-tabs {
+    gap: 3px;
+    scrollbar-width: none;
+  }
+  .layout .section-tabs button {
+    font-size: 0.92rem;
+    padding: 10px;
+    gap: 6px;
+  }
+  .layout .page-title {
+    margin: 10px 0 16px;
+  }
+  .layout .page-title h1 {
+    font-size: 1.45rem;
+  }
+  .shortcuts button {
+    font-size: 0.94rem;
+  }
+}
+@media (max-width: 650px) {
+  .shop-status .connected {
+    display: none;
+  }
+  .overview > div {
+    padding: 16px;
+  }
+  .week-chart {
+    height: auto;
+  }
+  .week-chart .week-bar {
+    border-radius: 0 6px 6px 0;
+  }
+}

@@ -1,9 +1,13 @@
 import {
+  Search,
+  UserRound,
+  ContactRound,
+  Ticket,
+  ArrowRight,
   UserPlus,
   Pause,
   Plus,
   PackagePlus,
-  Check,
   Banknote,
   CreditCard,
   QrCode,
@@ -510,6 +514,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
   const customerControls = (
     <div className="customer-fields">
       <label>
+        <Search aria-hidden="true" />
         {desktop ? "Customer phone lookup" : "Search customers"}
         <input
           value={customerSearch}
@@ -521,7 +526,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
         />
       </label>
       <label>
-        Customer
+        <UserRound aria-hidden="true" /> Customer
         <select
           value={party}
           disabled={!ready}
@@ -553,7 +558,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
       )}
 
       <label>
-        Salesperson
+        <ContactRound aria-hidden="true" /> Salesperson
         <select value={seller} onChange={(e) => chooseSeller(e.target.value)}>
           {(s.salespeople ?? [{ id: s.user.id, name: s.user.name }]).map(
             (p) => (
@@ -585,6 +590,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
           <Panel title="Current bill">
             <div className="bill-tools">
               <button
+                className="select-shortcut"
                 disabled={!ready}
                 onClick={() => nextItem.current?.focus()}
               >
@@ -593,13 +599,14 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
               <button
                 disabled={!ready}
                 onClick={() => setPicker("browse")}
+                className="pick-item"
                 aria-label="Add item"
                 aria-keyshortcuts="F3"
               >
                 <Plus />
                 Add item <kbd>F3</kbd>
               </button>
-              <button onClick={focusPayment}>
+              <button className="payment-shortcut" onClick={focusPayment}>
                 Payment <kbd>F4</kbd>
               </button>
               {["owner", "manager"].includes(s.user.role) && (
@@ -800,6 +807,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
               Interstate supply
             </label>
             <label>
+              <Ticket aria-hidden="true" />
               Offer code (optional)
               <input
                 value={offerCode}
@@ -848,6 +856,11 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
               <label className="pay-select">
                 <span>Payment method</span>
                 <select
+                  className={
+                    ["cash", "UPI", "card"].includes(method)
+                      ? "quick-method"
+                      : ""
+                  }
                   aria-label="Payment method"
                   ref={methodField}
                   value={method}
@@ -863,9 +876,14 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                     "split",
                     "mixed",
                   ].map((x) => (
-                    <option key={x}>{x}</option>
+                    <option value={x} key={x}>
+                      {x === "store credit" ? "Store credit" : x}
+                    </option>
                   ))}
                 </select>
+                {["cash", "UPI", "card"].includes(method) && (
+                  <b aria-hidden="true">More</b>
+                )}
               </label>
               {method === "mixed" && (
                 <>
@@ -976,7 +994,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                 disabled={!ready || task.busy || !cart.length}
                 onClick={() => task.run(checkout)}
               >
-                <Check /> Complete sale
+                Complete sale <ArrowRight />
               </button>
               <p role="status">{error || task.error || msg}</p>
             </div>

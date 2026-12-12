@@ -36,6 +36,25 @@ import {
 } from "./modules";
 import { Form, field, Panel, select, Table, WeekChart } from "./ui";
 import {
+  PanelLeft,
+  CalendarDays,
+  History,
+  BookOpen,
+  Undo2,
+  BadgePercent,
+  Receipt,
+  ArrowDownLeft,
+  Truck,
+  ShoppingCart,
+  Package,
+  ChartNoAxesCombined,
+  Ruler,
+  Scissors,
+  CreditCard,
+  Building2,
+  MessageCircle,
+  Printer,
+  UserRound,
   BarChart3,
   LayoutDashboard,
   ReceiptText,
@@ -58,6 +77,7 @@ import {
 import "@fontsource-variable/dm-sans";
 import "./style.css";
 import "./counter.css";
+import "./workspace.css";
 
 const navigationIcons: Record<string, LucideIcon> = {
   Dashboard: LayoutDashboard,
@@ -70,6 +90,64 @@ const navigationIcons: Record<string, LucideIcon> = {
   Customers: Users,
   Settings,
 };
+
+const sectionIcons: Record<string, LucideIcon> = {
+  "New bill": Receipt,
+  "Sales history": History,
+  "Payment register": BookOpen,
+  "Sales returns": Undo2,
+  "Discount approvals": BadgePercent,
+  Purchases: ShoppingCart,
+  "Purchase returns": Undo2,
+  "Purchase history": History,
+  "Supplier payments": ArrowDownLeft,
+  Suppliers: Truck,
+  Stock: Boxes,
+  Products: Package,
+  "Product flow": ChartNoAxesCombined,
+  "Customer list": Users,
+  Measurements: Ruler,
+  "Garment orders": Scissors,
+  Payments: CreditCard,
+  Business: Building2,
+  Staff: UserRound,
+  WhatsApp: MessageCircle,
+  Printing: Printer,
+};
+function ShopStatus() {
+  const [online, setOnline] = useState(navigator.onLine);
+  const [today, setToday] = useState(() => businessDay());
+  useEffect(() => {
+    const change = () => setOnline(navigator.onLine);
+    window.addEventListener("online", change);
+    window.addEventListener("offline", change);
+    const clock = setInterval(() => setToday(businessDay()), 60000);
+    return () => {
+      clearInterval(clock);
+      window.removeEventListener("online", change);
+      window.removeEventListener("offline", change);
+    };
+  }, []);
+  return (
+    <div className="shop-status">
+      <time dateTime={today}>
+        <CalendarDays />
+        {new Intl.DateTimeFormat("en-IN", {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+          timeZone: "Asia/Kolkata",
+        }).format(new Date(today))}
+      </time>
+      <span
+        aria-live="polite"
+        className={online ? "connected" : "disconnected"}
+      >
+        {online ? "Online" : "Offline"}
+      </span>
+    </div>
+  );
+}
 
 function Admin() {
   const [token, set] = useState(""),
@@ -143,6 +221,9 @@ function Admin() {
 }
 function App() {
   const [s, set] = useState<State | null>(null),
+    [compact, collapse] = useState(
+      () => localStorage.getItem("stitchbill-compact") === "true",
+    ),
     [screen, go] = useState("Dashboard"),
     [tab, setTab] = useState(""),
     [register, reg] = useState(false),
@@ -371,9 +452,22 @@ function App() {
   });
 
   return (
-    <div className={counter ? "layout counter" : "layout"}>
+    <div
+      className={[
+        "layout",
+        counter ? "counter" : "",
+        compact ? "compact" : "",
+        screen === "Dashboard" ? "dashboard" : "",
+      ].join(" ")}
+    >
       <aside>
-        <img className="app-logo" src="/stitchbill-logo.png" alt="StitchBill" />
+        <div className="brand">
+          <img
+            className="app-logo"
+            src="/stitchbill-logo.png"
+            alt="StitchBill"
+          />
+        </div>
         <nav aria-label="Main menu">
           {(s.user.role === "staff" ? [] : nav).map((n) => {
             const Icon = navigationIcons[n];
@@ -381,10 +475,13 @@ function App() {
               <button
                 aria-current={screen === n ? "page" : undefined}
                 key={n}
+                data-page={n}
+                aria-label={n}
                 title={n}
                 onClick={() => open(n)}
               >
-                <Icon /> <span>{n}</span>
+                <Icon />{" "}
+                <span>{n === "Purchase entry / return" ? "Purchases" : n}</span>
               </button>
             );
           })}
@@ -423,11 +520,24 @@ function App() {
       </aside>
       <main>
         <header>
+          <button
+            type="button"
+            className="nav-toggle"
+            aria-label={compact ? "Expand menu" : "Collapse menu"}
+            aria-expanded={!compact}
+            onClick={() => {
+              localStorage.setItem("stitchbill-compact", String(!compact));
+              collapse(!compact);
+            }}
+          >
+            <PanelLeft />
+          </button>
           {counter && <h1>Billing</h1>}
           <div className="business">
             <Store />
             {s.tenant.name}
           </div>
+          <ShopStatus />
           <label className="branch">
             <span>Branch</span>
             <select
@@ -444,7 +554,9 @@ function App() {
         </header>
         {!counter && (
           <div className="page-title">
-            <h1>{screen}</h1>
+            <h1>
+              {screen === "Purchase entry / return" ? "Purchases" : screen}
+            </h1>
             {screen === "Dashboard" && s.user.role !== "staff" && (
               <button
                 className="primary"
@@ -458,15 +570,19 @@ function App() {
         <p role="alert">{task.error || problem}</p>
         {tabs[screen] && (
           <div className="section-tabs" aria-label={screen + " sections"}>
-            {tabs[screen].map((name) => (
-              <button
-                key={name}
-                aria-current={selected === name ? "page" : undefined}
-                onClick={() => open(screen, name)}
-              >
-                {name}
-              </button>
-            ))}
+            {tabs[screen].map((name) => {
+              const Icon = sectionIcons[name];
+              return (
+                <button
+                  key={name}
+                  aria-current={selected === name ? "page" : undefined}
+                  onClick={() => open(screen, name)}
+                >
+                  {Icon && <Icon />}
+                  {name}
+                </button>
+              );
+            })}
           </div>
         )}
         <div className="workspace" key={scope(s) + screen + selected}>
@@ -514,6 +630,9 @@ function App() {
               </div>
               <div className="dashboard-row">
                 <Panel title="Sales over the last 7 days">
+                  <div className="weekly-total">
+                    {money(salesWeek.reduce((sum, d) => sum + d.amount, 0))}
+                  </div>
                   <WeekChart days={salesWeek} />
                 </Panel>
                 <Panel title="Quick actions">

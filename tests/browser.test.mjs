@@ -988,6 +988,10 @@ test("textile billing combines picker, size swaps, row entry and retried opening
       page.getByRole("button", { name, exact: true }).click();
     await page.goto(base);
     await click("Create a bill");
+    await click("Collapse menu");
+    await expect(page.locator(".layout")).toHaveClass(/compact/);
+    await click("Expand menu");
+    await expect(page.locator(".layout")).not.toHaveClass(/compact/);
     await expect(
       page.getByRole("button", { name: "Add item", exact: true }),
     ).toBeEnabled();
@@ -1011,6 +1015,14 @@ test("textile billing combines picker, size swaps, row entry and retried opening
     await page
       .getByLabel("Select item", { exact: true })
       .selectOption({ label: "Cotton shirt" });
+    await click("Add one TEE-M");
+    await expect(
+      page.getByRole("button", { name: "Add one TEE-M", exact: true }),
+    ).toBeDisabled();
+    await click("Subtract one TEE-M");
+    await expect(
+      page.getByLabel("Quantity TEE-M", { exact: true }),
+    ).toHaveValue("1");
     await page.getByLabel("Quantity TEE-M").fill("2");
     await page.getByLabel("Quantity TEE-M").press("Enter");
     await expect(page.getByLabel("Unit price TEE-M")).toBeFocused();

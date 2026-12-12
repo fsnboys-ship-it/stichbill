@@ -1,7 +1,7 @@
 import { useMemo, type RefObject } from "react";
-import { X } from "lucide-react";
+import { Trash2, Plus, Minus, Package, Shirt, Scissors } from "lucide-react";
 import { money, type Row } from "./lib";
-import { available } from "./bill-items";
+import { available, ProductPhoto } from "./bill-items";
 
 export type CartLine = {
   variant: string;
@@ -114,6 +114,10 @@ export function BillTable({
         {lines.map((l, index) => {
           const style = styles.find((s) => s.id === l.product);
           const sizes = style?.sizes ?? [];
+          const piece = ["piece", "pieces", "pcs"].includes(l.unit ?? "piece");
+          const Icon = piece ? Shirt : (l.scale ?? 1) > 1 ? Scissors : Package;
+          const stepper = piece && (l.scale ?? 1) === 1;
+
           const label = (v: Row) =>
             [v.size, v.colour].filter(Boolean).join(" · ") || "—";
           const replace = (v: Row) => {
@@ -147,6 +151,13 @@ export function BillTable({
             >
               <span role="cell">{index + 1}</span>
               <div role="cell" className="item-name">
+                {l.image ? (
+                  <ProductPhoto product={l} />
+                ) : (
+                  <span className="product-mark" aria-hidden="true">
+                    <Icon />
+                  </span>
+                )}
                 <select
                   aria-label={"Item name row " + (index + 1)}
                   value={style?.id ?? ""}
@@ -212,22 +223,40 @@ export function BillTable({
                 </select>
               </div>
               <div role="cell" className="bill-quantity" data-label="Qty">
-                <input
-                  aria-label={"Quantity " + l.sku}
-                  type="number"
-                  min={1 / (l.scale ?? 1)}
-                  step={1 / (l.scale ?? 1)}
-                  max={l.stock}
-                  required
-                  value={l.qty || ""}
-                  onFocus={(e) => e.target.select()}
-                  onChange={(e) =>
-                    update(l.variant, { qty: Number(e.target.value) })
-                  }
-                />
-                {l.unit && !["piece", "pieces", "pcs"].includes(l.unit) && (
-                  <small>{l.unit}</small>
-                )}
+                <div className="qty-stepper">
+                  {stepper && (
+                    <button
+                      disabled={l.qty <= 1}
+                      aria-label={"Subtract one " + l.sku}
+                      onClick={() => update(l.variant, { qty: l.qty - 1 })}
+                    >
+                      <Minus />
+                    </button>
+                  )}
+                  <input
+                    aria-label={"Quantity " + l.sku}
+                    type="number"
+                    min={1 / (l.scale ?? 1)}
+                    step={1 / (l.scale ?? 1)}
+                    max={l.stock}
+                    required
+                    value={l.qty || ""}
+                    onFocus={(e) => e.target.select()}
+                    onChange={(e) =>
+                      update(l.variant, { qty: Number(e.target.value) })
+                    }
+                  />
+                  {stepper && (
+                    <button
+                      disabled={!l.stock || l.qty >= l.stock}
+                      aria-label={"Add one " + l.sku}
+                      onClick={() => update(l.variant, { qty: l.qty + 1 })}
+                    >
+                      <Plus />
+                    </button>
+                  )}
+                </div>
+                {l.unit && !piece && <small>{l.unit}</small>}
               </div>
               <div role="cell" className="bill-rate" data-label="Rate">
                 {canPrice ? (
@@ -262,7 +291,7 @@ export function BillTable({
                   aria-label={"Remove " + (l.sku || l.variant)}
                   onClick={() => remove(l.variant)}
                 >
-                  <X />
+                  <Trash2 />
                 </button>
               </div>
             </div>
@@ -271,6 +300,7 @@ export function BillTable({
         <div className="next-item" role="row">
           <span role="cell">{lines.length + 1}</span>
           <div role="cell">
+            <Plus aria-hidden="true" />
             <select
               ref={next}
               aria-label="Select item"

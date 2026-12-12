@@ -3,14 +3,14 @@
 :root {
   font-family: "DM Sans Variable", system-ui, sans-serif;
   color: #172e47;
-  background: #f5f8fc;
+  background: #f4f7fb;
   font-size: 16px;
-  --blue: #0965c3;
-  --pale: #eaf3ff;
-  --green: #07855d;
-  --ink: #102842;
-  --muted: #586d84;
-  --line: #dfe7f0;
+  --blue: #1761db;
+  --pale: #edf4ff;
+  --green: #00835c;
+  --ink: #142643;
+  --muted: #62718a;
+  --line: #dfe6f1;
   --space: clamp(20px, 2.5vw, 44px);
 }
 * {
@@ -320,7 +320,7 @@ header {
   border-radius: 15px;
   padding: clamp(18px, 1.65vw, 28px);
   margin-bottom: 20px;
-  box-shadow: 0 2px 5px #112f5305;
+  box-shadow: 0 2px 3px #142c5204, 0 5px 18px #142c5204;
 }
 .receipt strong {
   display: block;
