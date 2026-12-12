@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { type Row, useTask } from "./lib";
+import { money, type Row, useTask } from "./lib";
 export function Table({
   headers,
   rows,
@@ -144,5 +144,40 @@ export function Panel({
       <h2>{title}</h2>
       {children}
     </section>
+  );
+}
+
+const dayLabel = new Intl.DateTimeFormat("en-IN", {
+  weekday: "short",
+  timeZone: "Asia/Kolkata",
+});
+
+export function WeekChart({
+  days,
+}: {
+  days: { date: string; amount: number }[];
+}) {
+  const maximum = Math.max(1, ...days.map((day) => Math.abs(day.amount)));
+  return (
+    <div className="week-chart">
+      {days.map((day, index) => (
+        <div key={day.date} title={day.date + " · " + money(day.amount)}>
+          <strong>{money(day.amount)}</strong>
+          <div
+            className={"week-bar" + (day.amount < 0 ? " negative" : "")}
+            style={
+              {
+                "--amount": Math.abs(day.amount) / maximum,
+              } as React.CSSProperties
+            }
+          />
+          <small>
+            {index === days.length - 1
+              ? "Today"
+              : dayLabel.format(new Date(day.date))}
+          </small>
+        </div>
+      ))}
+    </div>
   );
 }

@@ -1,3 +1,12 @@
+import {
+  ScanBarcode,
+  Search,
+  UserPlus,
+  Pause,
+  ShoppingBasket,
+  Check,
+  Plus,
+} from "lucide-react";
 import { POSMeasurements } from "./measurements";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -430,7 +439,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     await sync();
   }
   const customerControls = (
-    <div className={desktop ? "desktop-customer-fields" : undefined}>
+    <div className="customer-fields">
       <label>
         {desktop ? "Customer phone lookup" : "Search customers"}
         <input
@@ -465,7 +474,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
         disabled={!ready}
         onClick={() => showNewCustomer(true)}
       >
-        New customer
+        <UserPlus /> New customer
       </button>
       {desktop && phoneMatches.length > 1 && (
         <p role="status">
@@ -493,35 +502,45 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
   return (
     <>
       <div className="pos">
-        {desktop && (
-          <div className="desktop-customer">
+        <div className="customer-panel">
+          {desktop ? (
             <Panel title="Customer and salesperson">{customerControls}</Panel>
-          </div>
-        )}
-        <div>
+          ) : (
+            <details className="panel">
+              <summary>
+                {customer?.name || "Walk-in customer"} · Salesperson
+              </summary>
+              {customerControls}
+            </details>
+          )}
+        </div>
+        <div className="items-panel">
           <Panel title="Current bill">
-            {!desktop && customerControls}
-            <input
-              ref={productSearch}
-              aria-label="Search products"
-              placeholder="Search product, SKU or scan barcode"
-              value={query}
-              onChange={(e) => {
-                q(e.target.value);
-                moreTiles(48);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  const v = variants.find(
-                    (v) => v.barcode === query || v.sku === query,
-                  );
-                  if (v) {
-                    change(v.id, 1);
-                    q("");
+            <div className="item-search">
+              <Search />
+              <input
+                ref={productSearch}
+                aria-label="Search products"
+                placeholder="Search or scan barcode"
+                value={query}
+                onChange={(e) => {
+                  q(e.target.value);
+                  moreTiles(48);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    const v = variants.find(
+                      (v) => v.barcode === query || v.sku === query,
+                    );
+                    if (v) {
+                      change(v.id, 1);
+                      q("");
+                    }
                   }
-                }
-              }}
-            />
+                }}
+              />
+              <ScanBarcode />
+            </div>
             {query.trim() && (
               <div className="bill-search-results">
                 {groups.slice(0, tileLimit).map((group) => {
@@ -562,7 +581,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                 customer={customer.id}
               />
             )}
-            <div className="actions">
+            <div className="actions hold-actions">
               <button
                 disabled={!cart.length}
                 onClick={() =>
@@ -601,7 +620,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                   })
                 }
               >
-                Hold bill
+                <Pause /> Hold bill
               </button>
               {held.map((h) => (
                 <button
@@ -632,6 +651,13 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                 </button>
               ))}
             </div>
+            {!detailed.length && !query.trim() && (
+              <div className="empty-cart">
+                <ShoppingBasket />
+                <strong>No items yet</strong>
+                <span>Scan a barcode or search above to add an item.</span>
+              </div>
+            )}
             {desktop && !!detailed.length && (
               <div className="bill-column-head" aria-hidden="true">
                 <span>Product</span>
@@ -764,48 +790,72 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                 type="button"
                 onClick={() => productSearch.current?.focus()}
               >
-                Add next product
+                <Plus /> Add next product
               </button>
             )}
-            <label>
-              Bill discount ₹
-              <input
-                type="number"
-                min="0"
-                value={discount / 100}
-                onChange={(e) => disc(Math.round(Number(e.target.value) * 100))}
-              />
-            </label>
-            <div className="actions" aria-label="Quick discount">
-              {[0, 5, 10, 15].map((pct) => (
-                <button
-                  type="button"
-                  key={pct}
-                  onClick={() =>
-                    disc(
-                      Math.round(
-                        (detailed.reduce(
-                          (n, l) => n + l.price * l.qty - l.discount,
-                          0,
-                        ) *
-                          pct) /
-                          100,
-                      ),
-                    )
+          </Panel>
+          <Panel title="Discounts and tax">
+            <div className="discount-fields">
+              <label>
+                Bill discount ₹
+                <input
+                  type="number"
+                  min="0"
+                  value={discount / 100}
+                  onChange={(e) =>
+                    disc(Math.round(Number(e.target.value) * 100))
                   }
-                >
-                  {pct}% off
-                </button>
-              ))}
+                />
+              </label>
+              <div className="actions" aria-label="Quick discount">
+                {[0, 5, 10, 15].map((pct) => (
+                  <button
+                    type="button"
+                    key={pct}
+                    onClick={() =>
+                      disc(
+                        Math.round(
+                          (detailed.reduce(
+                            (n, l) => n + l.price * l.qty - l.discount,
+                            0,
+                          ) *
+                            pct) /
+                            100,
+                        ),
+                      )
+                    }
+                  >
+                    {pct}% off
+                  </button>
+                ))}
+              </div>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={inter}
+                  onChange={(e) => interstate(e.target.checked)}
+                />{" "}
+                Interstate supply
+              </label>
+              <label>
+                Offer code (optional)
+                <input
+                  value={offerCode}
+                  onChange={(e) => setOfferCode(e.target.value)}
+                  maxLength={24}
+                  autoComplete="off"
+                />
+              </label>
+              {offerCode && (
+                <small>
+                  Links this bill to the campaign; it does not change the total.
+                </small>
+              )}
             </div>
-            <label>
-              <input
-                type="checkbox"
-                checked={inter}
-                onChange={(e) => interstate(e.target.checked)}
-              />{" "}
-              Interstate supply
-            </label>
+          </Panel>
+        </div>
+        <div className="payment-panel">
+          <Panel title="Payment summary">
             <label>
               Payment
               <select value={method} onChange={(e) => pay(e.target.value)}>
@@ -930,20 +980,6 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                 </p>
               </div>
             )}
-            <label>
-              Offer code (optional)
-              <input
-                value={offerCode}
-                onChange={(e) => setOfferCode(e.target.value)}
-                maxLength={24}
-                autoComplete="off"
-              />
-            </label>
-            {offerCode && (
-              <small>
-                Links this bill to the campaign; it does not change the total.
-              </small>
-            )}
             <div className="total">
               Total <strong>{money(total)}</strong>
             </div>
@@ -951,7 +987,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
               disabled={!ready || task.busy || !cart.length}
               onClick={() => task.run(checkout)}
             >
-              Complete sale
+              <Check /> Complete sale
             </button>
             <p role="status">{error || task.error || (!receipt && msg)}</p>
           </Panel>

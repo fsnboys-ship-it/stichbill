@@ -34,8 +34,42 @@ import {
   Marketing,
   Exchange,
 } from "./modules";
-import { Form, field, Panel, select, Table } from "./ui";
+import { Form, field, Panel, select, Table, WeekChart } from "./ui";
+import {
+  BarChart3,
+  LayoutDashboard,
+  ReceiptText,
+  ShoppingBag,
+  Wallet,
+  BadgeIndianRupee,
+  Boxes,
+  Users,
+  Settings,
+  LogOut,
+  Store,
+  ChevronRight,
+  PackagePlus,
+  Plus,
+  PackageOpen,
+  IndianRupee,
+  HandCoins,
+  type LucideIcon,
+} from "lucide-react";
+import "@fontsource-variable/dm-sans";
 import "./style.css";
+
+const navigationIcons: Record<string, LucideIcon> = {
+  Dashboard: LayoutDashboard,
+  Billing: ReceiptText,
+  "Purchase entry / return": ShoppingBag,
+  Reports: BarChart3,
+  Expenses: Wallet,
+  Payroll: BadgeIndianRupee,
+  Inventory: Boxes,
+  Customers: Users,
+  Settings,
+};
+
 function Admin() {
   const [token, set] = useState(""),
     [tenants, list] = useState<Row[]>([]),
@@ -221,18 +255,21 @@ function App() {
     };
   }, [s?.user.id, s?.user.role, s?.branch]);
   if (location.pathname === "/admin") return <Admin />;
-  if (loading) return <main>Opening Stich Bill…</main>;
+  if (loading) return <main>Opening StitchBill…</main>;
   if (!s)
     return (
       <div className="auth">
         <div className="authbrand">
-          <div className="app-logo">
-            <img src="/stitchbill-logo.png" alt="StitchBill" />
-          </div>
-          <h1>Your retail workspace.</h1>
-          <p>Stock, sales and customer accounts for your shop.</p>
+          <h1>Your retail workspace</h1>
+          <p>Manage sales, stock and customers in one place.</p>
         </div>
-        <Panel title={register ? "Set up your shop" : "Sign in to your shop"}>
+        <section className="panel">
+          <img
+            className="app-logo"
+            src="/stitchbill-logo.png"
+            alt="StitchBill"
+          />
+          <h2>{register ? "Set up your shop" : "Sign in to your shop"}</h2>
           <Form
             key={String(register)}
             fields={[
@@ -265,7 +302,7 @@ function App() {
               : "Create a business account"}
           </button>
           <p>{problem}</p>
-        </Panel>
+        </section>
       </div>
     );
   const owner = s.user.role === "owner",
@@ -314,7 +351,7 @@ function App() {
     });
   };
   const indiaDay = businessDay;
-  const today = indiaDay(new Date().toISOString());
+
   const salesWeek = Array.from({ length: 7 }, (_, offset) => {
     const date = new Date(Date.now() + 19800000 - (6 - offset) * 86400000)
       .toISOString()
@@ -330,56 +367,65 @@ function App() {
         .reduce((n, d) => n + d.total, 0),
     };
   });
-  const weekMax = Math.max(1, ...salesWeek.map((d) => d.amount));
+
   return (
     <div className="layout">
       <aside>
-        <div className="app-logo">
-          <img src="/stitchbill-logo.png" alt="StitchBill" />
-        </div>
-        <nav>
-          {(s.user.role === "staff" ? [] : nav).map((n) => (
-            <button
-              aria-current={screen === n ? "page" : undefined}
-              key={n}
-              onClick={() => open(n)}
-            >
-              {n}
-            </button>
-          ))}
+        <img className="app-logo" src="/stitchbill-logo.png" alt="StitchBill" />
+        <nav aria-label="Main menu">
+          {(s.user.role === "staff" ? [] : nav).map((n) => {
+            const Icon = navigationIcons[n];
+            return (
+              <button
+                aria-current={screen === n ? "page" : undefined}
+                key={n}
+                onClick={() => open(n)}
+              >
+                <Icon /> {n}
+              </button>
+            );
+          })}
         </nav>
-        <small>
-          {s.user.name} · {s.user.role}
-        </small>
-        <button
-          onClick={() =>
-            task.run(async () => {
-              const prefix = s.user.t + "/" + s.user.id + "/";
-              for (const k of await deviceKeys(prefix))
-                if (k.endsWith("/queue") && (await store(k))?.length)
-                  throw Error(
-                    "Sync pending bills in their branches before signing out.",
-                  );
-              await api("logout", {});
-              await clearDeviceUser(prefix);
-              sessionStorage.removeItem("stich-scope");
-              set(null);
-              go("Dashboard");
-              setTab("");
-            })
-          }
-        >
-          Sign out
-        </button>
+        <div className="account">
+          <span className="avatar">
+            {s.user.name.slice(0, 1).toUpperCase()}
+          </span>
+          <div>
+            <strong>{s.user.name}</strong>
+            <small>{s.user.role}</small>
+          </div>
+          <button
+            title="Sign out"
+            aria-label="Sign out"
+            onClick={() =>
+              task.run(async () => {
+                const prefix = s.user.t + "/" + s.user.id + "/";
+                for (const k of await deviceKeys(prefix))
+                  if (k.endsWith("/queue") && (await store(k))?.length)
+                    throw Error(
+                      "Sync pending bills in their branches before signing out.",
+                    );
+                await api("logout", {});
+                await clearDeviceUser(prefix);
+                sessionStorage.removeItem("stich-scope");
+                set(null);
+                go("Dashboard");
+                setTab("");
+              })
+            }
+          >
+            <LogOut />
+          </button>
+        </div>
       </aside>
       <main>
         <header>
-          <div>
-            <small>{s.tenant.name}</small>
-            <h1>{screen}</h1>
+          <div className="business">
+            <Store />
+            {s.tenant.name}
           </div>
-          <label>
-            Branch
+          <label className="branch">
+            <span>Branch</span>
             <select
               value={s.branch}
               onChange={(e) => task.run(() => refresh(e.target.value))}
@@ -392,6 +438,17 @@ function App() {
             </select>
           </label>
         </header>
+        <div className="page-title">
+          <h1>{screen}</h1>
+          {screen === "Dashboard" && s.user.role !== "staff" && (
+            <button
+              className="primary"
+              onClick={() => open("Billing", "New bill")}
+            >
+              <Plus /> Create a bill
+            </button>
+          )}
+        </div>
         <p role="alert">{task.error || problem}</p>
         {tabs[screen] && (
           <div className="section-tabs" aria-label={screen + " sections"}>
@@ -420,26 +477,25 @@ function App() {
             <Discounts s={s} />
           ) : screen === "Dashboard" ? (
             <>
-              <div className="metrics">
+              <div className="metrics overview">
                 <div>
+                  <span className="metric-icon green">
+                    <IndianRupee />
+                  </span>
                   <small>Sales today</small>
-                  <strong>
-                    {money(
-                      s.docs
-                        .filter(
-                          (d) =>
-                            ["sale", "return", "cancel"].includes(d.kind) &&
-                            indiaDay(d.created) === today,
-                        )
-                        .reduce((n, d) => n + d.total, 0),
-                    )}
-                  </strong>
+                  <strong>{money(salesWeek[6].amount)}</strong>
                 </div>
                 <div>
+                  <span className="metric-icon">
+                    <Boxes />
+                  </span>
                   <small>Items in stock</small>
                   <strong>{s.products.reduce((n, p) => n + p.stock, 0)}</strong>
                 </div>
                 <div>
+                  <span className="metric-icon amber">
+                    <HandCoins />
+                  </span>
                   <small>Customer balances</small>
                   <strong>
                     {money(
@@ -450,41 +506,40 @@ function App() {
                   </strong>
                 </div>
               </div>
-              <Panel title="Sales this week">
-                <div className="week-chart">
-                  {salesWeek.map((day) => (
-                    <div key={day.date}>
-                      <strong>{money(day.amount)}</strong>
-                      <div
-                        className="week-bar"
-                        style={{
-                          height:
-                            Math.max(4, (day.amount / weekMax) * 100) + "%",
-                        }}
-                      />
-                      <small>{day.date.slice(5)}</small>
-                    </div>
-                  ))}
-                </div>
-              </Panel>
+              <div className="dashboard-row">
+                <Panel title="Sales over the last 7 days">
+                  <WeekChart days={salesWeek} />
+                </Panel>
+                <Panel title="Quick actions">
+                  <div className="shortcuts">
+                    {lead && (
+                      <button onClick={() => open("Inventory", "Products")}>
+                        <PackagePlus />
+                        Add a product
+                        <ChevronRight />
+                      </button>
+                    )}
+                    {lead && (
+                      <button onClick={() => open("Inventory", "Stock")}>
+                        <PackageOpen />
+                        Enter stock
+                        <ChevronRight />
+                      </button>
+                    )}
+                    <button onClick={() => open("Billing", "Sales history")}>
+                      <ReceiptText />
+                      View sales
+                      <ChevronRight />
+                    </button>
+                    <button onClick={() => open("Customers", "Customer list")}>
+                      <Users />
+                      View customers
+                      <ChevronRight />
+                    </button>
+                  </div>
+                </Panel>
+              </div>
               {owner && <OwnerSummary />}
-              <Panel title="What would you like to do?">
-                <div className="actions">
-                  <button onClick={() => open("Billing", "New bill")}>
-                    Create a bill
-                  </button>
-                  {lead && (
-                    <button onClick={() => open("Inventory", "Products")}>
-                      Add a product
-                    </button>
-                  )}
-                  {lead && (
-                    <button onClick={() => open("Inventory", "Stock")}>
-                      Enter stock
-                    </button>
-                  )}
-                </div>
-              </Panel>
             </>
           ) : screen === "Billing" && selected === "New bill" ? (
             <POS {...props} />

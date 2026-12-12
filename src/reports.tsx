@@ -1,7 +1,7 @@
 import { businessDay } from "../shared/business-date";
 import { useEffect, useState } from "react";
 import { api, csv, money, type State, type Row } from "./lib";
-import { Panel, Table } from "./ui";
+import { Panel, Table, WeekChart } from "./ui";
 const sum = (list: Row[], k: string) =>
   list.reduce((n, v) => n + Number(v[k]), 0);
 export function Reports({ s }: { s: State }) {
@@ -42,7 +42,14 @@ export function Reports({ s }: { s: State }) {
           s.user.role === "owner"
             ? api("outgoings?branch=" + s.branch + "&kind=payroll")
             : Promise.resolve([]),
-          api("campaign-redemptions?branch=" + s.branch + "&from=" + from + "&to=" + to),
+          api(
+            "campaign-redemptions?branch=" +
+              s.branch +
+              "&from=" +
+              from +
+              "&to=" +
+              to,
+          ),
         ]);
       if (current) {
         list(branchRows);
@@ -184,7 +191,6 @@ export function Reports({ s }: { s: State }) {
       ),
     };
   });
-  const weekMax = Math.max(1, ...week.map((x) => x.amount));
   const categoryTotals = new Map<string, number>();
   for (const p of products) {
     const category = p.category ?? "Other";
@@ -261,20 +267,7 @@ export function Reports({ s }: { s: State }) {
         ))}
       </div>
       <Panel title="Sales trend · last 7 days">
-        <div className="week-chart">
-          {week.map((x) => (
-            <div key={x.date}>
-              <strong>{money(x.amount)}</strong>
-              <div
-                className="week-bar"
-                style={{
-                  height: Math.max(4, (x.amount / weekMax) * 100) + "%",
-                }}
-              />
-              <small>{x.date.slice(5)}</small>
-            </div>
-          ))}
-        </div>
+        <WeekChart days={week} />
       </Panel>
       <Panel title="Sales by category">
         {[...categoryTotals.entries()].map(([name, value]) => (
@@ -385,12 +378,25 @@ export function Reports({ s }: { s: State }) {
         />
       </Panel>
       <Panel title="Campaign offer redemptions">
-        <button disabled={!redemptions.length} onClick={() => csv("campaign-redemptions", redemptions)}>
+        <button
+          disabled={!redemptions.length}
+          onClick={() => csv("campaign-redemptions", redemptions)}
+        >
           Campaign redemptions CSV
         </button>
         <Table
-          headers={["Campaign", "Offer code", "Recorded redemptions", "Original invoice value"]}
-          rows={redemptions.map((r) => [r.name, r.code, r.redemptions, money(r.sales_paise)])}
+          headers={[
+            "Campaign",
+            "Offer code",
+            "Recorded redemptions",
+            "Original invoice value",
+          ]}
+          rows={redemptions.map((r) => [
+            r.name,
+            r.code,
+            r.redemptions,
+            money(r.sales_paise),
+          ])}
         />
       </Panel>
       <Panel title="GST register">

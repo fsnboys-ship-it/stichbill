@@ -56,18 +56,20 @@ export function OwnerSummary() {
   for (const k of keys) totals[k] = items.reduce((n, x) => n + x[k], 0);
   return (
     <Panel title="All shops">
-      <label>
-        From
-        <input
-          type="date"
-          value={from}
-          onChange={(e) => start(e.target.value)}
-        />
-      </label>
-      <label>
-        Through
-        <input type="date" value={to} onChange={(e) => end(e.target.value)} />
-      </label>
+      <div className="date-range">
+        <label>
+          From
+          <input
+            type="date"
+            value={from}
+            onChange={(e) => start(e.target.value)}
+          />
+        </label>
+        <label>
+          Through
+          <input type="date" value={to} onChange={(e) => end(e.target.value)} />
+        </label>
+      </div>
       <p>{error}</p>
       <Table
         headers={[
