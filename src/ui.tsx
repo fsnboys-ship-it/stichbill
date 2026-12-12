@@ -43,6 +43,7 @@ export type Field = {
   options?: Array<string | [string, string]>;
   value?: any;
   optional?: boolean;
+  list?: string;
   min?: number;
 };
 export function Form({
@@ -99,6 +100,7 @@ export function Form({
           ) : (
             <input
               name={x.name}
+              list={x.list}
               type={x.type ?? "text"}
               defaultValue={x.type === "checkbox" ? undefined : x.value}
               defaultChecked={x.type === "checkbox" ? !!x.value : undefined}

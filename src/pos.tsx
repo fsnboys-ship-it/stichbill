@@ -13,7 +13,9 @@ import {
   QrCode,
   ChevronRight,
 } from "lucide-react";
-import { ItemDialog, available } from "./bill-items";
+import { ItemDialog } from "./bill-items";
+import { available } from "./item-search";
+import { SizeGrid } from "./size-grid";
 import { BillTable, type CartLine } from "./bill-table";
 import { POSMeasurements } from "./measurements";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -107,7 +109,9 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
   const key = scope(s),
     [cart, setCart] = useState<Cart>([]),
     [held, setHeld] = useState<Row[]>([]),
-    [picker, setPicker] = useState<"browse" | "create" | null>(null),
+    [picker, setPicker] = useState<
+      "browse" | "create" | { grid: string } | null
+    >(null),
     [party, pick] = useState(""),
     [customerSearch, searchCustomer] = useState(""),
     [cashReceived, setCashReceived] = useState(""),
@@ -127,7 +131,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     [queue, setQ] = useState<Row[]>([]),
     [receipt, setReceipt] = useState<Row | null>(null),
     [msg, tell] = useState(""),
-    nextItem = useRef<HTMLSelectElement>(null),
+    nextItem = useRef<HTMLInputElement>(null),
     cashField = useRef<HTMLInputElement>(null),
     methodField = useRef<HTMLSelectElement>(null),
     billList = useRef<HTMLDivElement>(null),
@@ -183,7 +187,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
   }, [ready, desktop, newCustomer, picker]);
-  function addProduct(product: Row) {
+  function addProduct(product: Row, requested?: number) {
     const remaining = available(product, quantities.get(product.id));
     if (!remaining) {
       tell(
@@ -194,7 +198,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
       nextItem.current?.focus();
       return;
     }
-    const qty = Math.min(1, remaining);
+    const qty = Math.min(requested ?? 1, remaining);
     setCart((c) =>
       c.some((i) => i.variant === product.id)
         ? c.map((i) =>
@@ -717,6 +721,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                   ready={ready}
                   next={nextItem}
                   add={addProduct}
+                  grid={() => setPicker({ grid: "" })}
                   update={(id, values) =>
                     setCart((c) =>
                       c.map((l) =>
@@ -1001,20 +1006,33 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
           </Panel>
         </div>
       </div>
-      {picker && (
-        <ItemDialog
-          s={s}
+      {picker && typeof picker === "object" ? (
+        <SizeGrid
           variants={variants}
+          initial={picker.grid}
           quantities={quantities}
-
-          create={picker === "create"}
-          add={(v) => {
-            setPicker(null);
-            addProduct(v);
-          }}
           close={() => setPicker(null)}
-          reload={reload}
+          onAdd={(entries) => {
+            for (const { item, qty } of entries) addProduct(item, qty);
+            setPicker(null);
+          }}
         />
+      ) : (
+        picker && (
+          <ItemDialog
+            grid={(filter) => setPicker({ grid: filter })}
+            s={s}
+            variants={variants}
+            quantities={quantities}
+            create={picker === "create"}
+            add={(v) => {
+              setPicker(null);
+              addProduct(v);
+            }}
+            close={() => setPicker(null)}
+            reload={reload}
+          />
+        )
       )}
       {newCustomer && (
         <div className="modal-backdrop" role="presentation">

@@ -1,5 +1,8 @@
 import { businessDay } from "../shared/business-date";
-import { useEffect, useState } from "react";
+import { ItemSearch, useCatalogue } from "./item-search";
+import { SizeGrid } from "./size-grid";
+import { Table2 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { api, money, type Row, type State, useTask } from "./lib";
 import { Panel, Table } from "./ui";
 
@@ -27,6 +30,13 @@ export function PurchaseEntry({
     [lines, setLines] = useState<Line[]>([]),
     [savedSnapshot, setSavedSnapshot] = useState(""),
     task = useTask();
+  const [grid, showGrid] = useState(false);
+  const variants = useMemo(
+    () => s.products.filter((v) => v.active !== 0 && v.style_active !== 0),
+    [s.products],
+  );
+  const catalogue = useCatalogue(variants);
+  const quantities = new Map(lines.map((l) => [l.variant, l.qty]));
   const snapshot = JSON.stringify({
     supplier,
     additional_cost: Math.round(extra * 100),
@@ -64,6 +74,9 @@ export function PurchaseEntry({
     setSavedSnapshot("");
   };
   const edit = (d: Row) => {
+    setVariant("");
+    setCost(0);
+    setQty(1);
     setRecord(d.id);
     setExtra(d.additional_cost / 100);
     setInvoiceDate(d.invoice_date);
@@ -161,22 +174,17 @@ export function PurchaseEntry({
           <p>Add a supplier under the Suppliers tab first.</p>
         )}
         <div className="actions">
-          <label>
-            Product and size{" "}
-            <select
-              aria-label="Product and size"
-              value={variant}
-              onChange={(e) => pickVariant(e.target.value)}
-            >
-              <option value="">Choose product</option>
-              {s.products.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} · {[p.size, p.colour].filter(Boolean).join(" / ")} ·{" "}
-                  {p.sku}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="purchase-search">
+            Product and size
+            <ItemSearch
+              label="Product and size"
+              catalogue={catalogue}
+              purchase
+              quantities={quantities}
+              selected={variants.find((v) => v.id === variant)}
+              onPick={(v) => pickVariant(v.id)}
+            />
+          </div>
           <label>
             Quantity{" "}
             <input
@@ -216,6 +224,36 @@ export function PurchaseEntry({
           >
             Add item
           </button>
+          <button
+            type="button"
+            className="grid-trigger"
+            onClick={() => showGrid(true)}
+          >
+            <Table2 />
+            Size grid
+          </button>
+          {grid && (
+            <SizeGrid
+              purchase
+              variants={variants}
+              quantities={quantities}
+              close={() => showGrid(false)}
+              onAdd={(entries) => {
+                setLines([
+                  ...lines,
+                  ...entries.map(({ item, qty, cost }) => ({
+                    variant: item.id,
+                    qty,
+                    cost,
+                  })),
+                ]);
+                setVariant("");
+                setQty(1);
+                setCost(0);
+                showGrid(false);
+              }}
+            />
+          )}
         </div>
         <Table
           headers={[

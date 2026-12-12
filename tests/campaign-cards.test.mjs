@@ -521,9 +521,8 @@ test("browser preview queues exactly the generated PNG and checkout displays the
     assert.deepEqual(Buffer.from(bytes), await stored.body());
 
     await page.getByRole("button", { name: "Billing", exact: true }).click();
-    await page
-      .getByLabel("Select item", { exact: true })
-      .selectOption({ label: "Offer shirt" });
+    await page.getByLabel("Select item", { exact: true }).fill("Offer shirt");
+    await page.getByLabel("Select item", { exact: true }).press("Enter");
     await page
       .getByLabel("Offer code (optional)", { exact: true })
       .fill("light");

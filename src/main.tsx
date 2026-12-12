@@ -78,6 +78,7 @@ import "@fontsource-variable/dm-sans";
 import "./style.css";
 import "./counter.css";
 import "./workspace.css";
+import "./menswear.css";
 
 const navigationIcons: Record<string, LucideIcon> = {
   Dashboard: LayoutDashboard,
@@ -585,6 +586,27 @@ function App() {
             })}
           </div>
         )}
+        <datalist id="mens-categories">
+          {[
+            "Formal shirts",
+            "Casual shirts",
+            "T-shirts",
+            "Polos",
+            "Jeans",
+            "Trousers",
+            "Chinos",
+            "Shorts",
+            "Blazers",
+            "Suits",
+            "Kurtas",
+            "Mundus",
+            "Innerwear",
+            "Belts",
+            "Accessories",
+          ].map((name) => (
+            <option key={name} value={name} />
+          ))}
+        </datalist>
         <div className="workspace" key={scope(s) + screen + selected}>
           {screen === "Billing" && selected === "Payment register" ? (
             <Register s={s} />

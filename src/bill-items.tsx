@@ -14,20 +14,18 @@ export function ProductPhoto({ product }: { product: Row }) {
   ) : null;
 }
 
-export function variantLabel(v: Row) {
-  return [v.size, v.colour, v.sku].filter(Boolean).join(" · ");
-}
-
-export function available(v: Row, qty = 0) {
-  const scale = v.scale ?? 1;
-  return Math.max(0, Math.round((v.stock - qty) * scale) / scale);
-}
-
+import {
+  available,
+  variantLabel,
+  findItems,
+  useCatalogue,
+} from "./item-search";
 export function ItemDialog({
   s,
   variants,
   quantities,
   create,
+  grid,
   close,
   add,
   reload,
@@ -36,6 +34,7 @@ export function ItemDialog({
   variants: Row[];
   quantities: Map<string, number>;
   create: boolean;
+  grid: (filter: string) => void;
   close: () => void;
   add: (v: Row) => void;
   reload: () => Promise<void>;
@@ -62,13 +61,8 @@ export function ItemDialog({
   useEffect(() => {
     modal.current?.querySelector("input")?.focus();
   }, [creating]);
-  const terms = filter.toLowerCase().trim().split(/\s+/);
-  const matches = variants.filter((p) => {
-    const text = [p.name, p.brand, p.category, p.sku, p.colour, p.size]
-      .join(" ")
-      .toLowerCase();
-    return terms.every((term) => text.includes(term));
-  });
+  const catalogue = useCatalogue(variants);
+  const matches = findItems(catalogue, filter);
   // The opening document can be retried independently if the connection drops.
   async function save(data: FormData) {
     if (!navigator.onLine)
@@ -90,7 +84,8 @@ export function ItemDialog({
       const result = await api("master/product", {
         name: text("name"),
         category: text("category"),
-        department: "Unisex",
+        department: "Men",
+        brand: text("brand"),
         hsn: text("hsn"),
         variants: [
           {
@@ -170,7 +165,16 @@ export function ItemDialog({
             </label>
             <label>
               Category
-              <input name="category" required defaultValue="General" />
+              <input
+                name="category"
+                list="mens-categories"
+                required
+                defaultValue="General"
+              />
+            </label>
+            <label>
+              Brand
+              <input name="brand" />
             </label>
             <label>
               SKU
@@ -263,7 +267,7 @@ export function ItemDialog({
             <Search />
             <input
               aria-label="Find item"
-              placeholder="Name, size, colour or SKU"
+              placeholder="Item, size, colour or code"
               value={filter}
               onChange={(e) => {
                 setFilter(e.target.value);
@@ -278,6 +282,13 @@ export function ItemDialog({
                 if (item && available(item, quantities.get(item.id))) add(item);
               }}
             />
+            <button
+              type="button"
+              className="grid-trigger"
+              onClick={() => grid(filter)}
+            >
+              Size grid
+            </button>
           </div>
           <div className="picker-results">
             {matches.slice(0, limit).map((p) => {
@@ -287,7 +298,9 @@ export function ItemDialog({
                   <ProductPhoto product={p} />
                   <span>
                     <strong>{p.name}</strong>
-                    <small>{variantLabel(p)}</small>
+                    <small>
+                      {[p.brand, variantLabel(p)].filter(Boolean).join(" · ")}
+                    </small>
                   </span>
                   <span>
                     <strong>{money(p.price)}</strong>

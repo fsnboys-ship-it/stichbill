@@ -1,7 +1,16 @@
 import { useMemo, type RefObject } from "react";
-import { Trash2, Plus, Minus, Package, Shirt, Scissors } from "lucide-react";
+import {
+  Trash2,
+  Plus,
+  Minus,
+  Package,
+  Shirt,
+  Scissors,
+  Table2,
+} from "lucide-react";
 import { money, type Row } from "./lib";
-import { available, ProductPhoto } from "./bill-items";
+import { ProductPhoto } from "./bill-items";
+import { ItemSearch, useCatalogue } from "./item-search";
 
 export type CartLine = {
   variant: string;
@@ -19,6 +28,7 @@ export function BillTable({
   ready,
   next,
   add,
+  grid,
   update,
   remove,
 }: {
@@ -28,12 +38,13 @@ export function BillTable({
   quantities: Map<string, number>;
   canPrice: boolean;
   ready: boolean;
-  next: RefObject<HTMLSelectElement | null>;
+  next: RefObject<HTMLInputElement | null>;
   add: (product: Row) => void;
+  grid: () => void;
   update: (id: string, values: Partial<CartLine>) => void;
   remove: (id: string) => void;
 }) {
-  const styles = useMemo(() => {
+  const { styles, duplicates } = useMemo(() => {
     const grouped = new Map<string, Row[]>();
     for (const v of variants) {
       if (!grouped.has(v.product)) grouped.set(v.product, []);
@@ -45,54 +56,14 @@ export function BillTable({
       if (names.has(v.name)) duplicates.add(v.name);
       names.add(v.name);
     }
-    return Array.from(grouped, ([id, sizes]) => ({
-      id,
-      sizes,
-      name: duplicates.has(sizes[0].name)
-        ? sizes[0].name + " · " + sizes[0].sku
-        : sizes[0].name,
-    }));
+    return { styles: grouped, duplicates };
   }, [variants]);
-  const options = useMemo(
-    () =>
-      styles.map(({ id, name, sizes }) => {
-        const canAdd = sizes.some(
-          (v) => available(v, quantities.get(v.id)) > 0,
-        );
-        return (
-          <option value={id} key={id} disabled={!canAdd}>
-            {name}
-            {canAdd
-              ? ""
-              : sizes.some((v) => v.stock > 0)
-                ? " (all in bill)"
-                : " (out of stock)"}
-          </option>
-        );
-      }),
-    [styles, quantities],
-  );
-
-  function focusRow(id: string, size = true) {
+  const catalogue = useCatalogue(variants);
+  function focusRow(id: string) {
     requestAnimationFrame(() => {
       const row = document.getElementById("bill-row-" + id);
-      const field =
-        (size &&
-          row?.querySelector<HTMLElement>(".bill-size select:enabled")) ||
-        row?.querySelector<HTMLInputElement>(".bill-quantity input");
-      field?.focus();
+      row?.querySelector<HTMLInputElement>(".bill-quantity input")?.focus();
     });
-  }
-  function addStyle(id: string) {
-    const style = styles.find((s) => s.id === id);
-    if (!style) return;
-    const choices = style.sizes.filter(
-      (v) => available(v, quantities.get(v.id)) > 0,
-    );
-    const choice = choices.find((v) => !quantities.has(v.id)) ?? choices[0];
-    if (!choice) return;
-    add(choice);
-    focusRow(choice.id, !quantities.has(choice.id));
   }
   const pieces = lines
     .filter(
@@ -112,8 +83,7 @@ export function BillTable({
           ))}
         </div>
         {lines.map((l, index) => {
-          const style = styles.find((s) => s.id === l.product);
-          const sizes = style?.sizes ?? [];
+          const sizes = styles.get(l.product) ?? [];
           const piece = ["piece", "pieces", "pcs"].includes(l.unit ?? "piece");
           const Icon = piece ? Shirt : (l.scale ?? 1) > 1 ? Scissors : Package;
           const stepper = piece && (l.scale ?? 1) === 1;
@@ -126,7 +96,7 @@ export function BillTable({
               priceOverride: undefined,
               discount: 0,
             });
-            focusRow(v.id, false);
+            focusRow(v.id);
           };
           return (
             <div
@@ -158,34 +128,23 @@ export function BillTable({
                     <Icon />
                   </span>
                 )}
-                <select
-                  aria-label={"Item name row " + (index + 1)}
-                  value={style?.id ?? ""}
-                  onChange={(e) => {
-                    const v = styles
-                      .find((s) => s.id === e.target.value)
-                      ?.sizes.find(
-                        (v) => !quantities.has(v.id) && v.stock >= l.qty,
-                      );
-                    if (v) replace(v);
-                  }}
-                >
-                  {!style && <option value="">Unavailable item</option>}
-                  {styles.map((s) => (
-                    <option
-                      key={s.id}
-                      value={s.id}
-                      disabled={
-                        s.id !== style?.id &&
-                        !s.sizes.some(
-                          (v) => !quantities.has(v.id) && v.stock >= l.qty,
-                        )
-                      }
-                    >
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
+                <ItemSearch
+                  label={"Item name row " + (index + 1)}
+                  catalogue={catalogue}
+                  selected={
+                    duplicates.has(l.name)
+                      ? {
+                          ...l,
+                          name: [l.name, l.brand, l.sku]
+                            .filter(Boolean)
+                            .join(" · "),
+                        }
+                      : l
+                  }
+                  quantities={quantities}
+                  required={l.qty}
+                  onPick={replace}
+                />
               </div>
               <div role="cell" className="bill-size">
                 <select
@@ -300,25 +259,27 @@ export function BillTable({
         <div className="next-item" role="row">
           <span role="cell">{lines.length + 1}</span>
           <div role="cell">
-            <Plus aria-hidden="true" />
-            <select
-              ref={next}
-              aria-label="Select item"
-              aria-keyshortcuts="F2"
-              value=""
-              disabled={!ready || !styles.length}
-              onChange={(e) => addStyle(e.target.value)}
+            <ItemSearch
+              label="Select item"
+              inputRef={next}
+              catalogue={catalogue}
+              quantities={quantities}
+              disabled={!ready || !variants.length}
+              onPick={(v) => {
+                add(v);
+                focusRow(v.id);
+              }}
+            />
+            <button
+              className="grid-trigger"
+              type="button"
+              disabled={!ready || !variants.length}
+              onClick={grid}
             >
-              <option value="" disabled>
-                {styles.length ? "Select item" : "No products yet"}
-              </option>
-              {options}
-            </select>
+              <Table2 />
+              Size grid
+            </button>
           </div>
-          <span role="cell" />
-          <span role="cell" />
-          <span role="cell" />
-          <span role="cell" />
         </div>
       </div>
       {!!lines.length && (

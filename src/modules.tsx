@@ -37,6 +37,12 @@ export function Catalogue({ s, reload }: Props) {
   const results = usePage("catalogue", s.branch, q, "", s);
   return (
     <>
+      <datalist id="mens-sizes">
+        <option value="S,M,L,XL,XXL">T-shirts &amp; polos</option>
+        <option value="36,38,40,42,44,46">Shirts &amp; blazers</option>
+        <option value="28,30,32,34,36,38,40">Jeans &amp; trousers</option>
+        <option value="One size">Accessories</option>
+      </datalist>
       <Panel title="Product catalogue">
         <input
           placeholder="Filter by style, brand or SKU"
@@ -159,13 +165,16 @@ export function Catalogue({ s, reload }: Props) {
                       ["1000", "3 decimals"],
                     ]),
                   ]),
-              field("category", "Category"),
+              { ...field("category", "Category"), list: "mens-categories" },
               field("brand", "Brand", true),
-              select("department", "Department", ["Women", "Men", "Unisex"]),
+              select("department", "Department", ["Men", "Unisex", "Women"]),
               field("hsn", "HSN", true),
               field("sku", "SKU"),
               field("barcode", "Barcode", true),
-              field("size", "Sizes (comma separated)"),
+              {
+                ...field("size", "Sizes (comma separated)"),
+                list: edit ? undefined : "mens-sizes",
+              },
               field("colour", "Colours (comma separated)", true),
               num("mrp", "MRP ₹"),
               num("cost", "Purchase price ₹"),
