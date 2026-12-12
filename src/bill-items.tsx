@@ -28,7 +28,6 @@ export function ItemDialog({
   variants,
   quantities,
   create,
-  initial,
   close,
   add,
   reload,
@@ -37,14 +36,13 @@ export function ItemDialog({
   variants: Row[];
   quantities: Map<string, number>;
   create: boolean;
-  initial: string;
   close: () => void;
   add: (v: Row) => void;
   reload: () => Promise<void>;
 }) {
   const modal = useRef<HTMLDialogElement>(null);
   const [creating, setCreating] = useState(create);
-  const [filter, setFilter] = useState(initial);
+  const [filter, setFilter] = useState("");
   const [limit, setLimit] = useState(50);
   const [sku] = useState(
     () => "SB-" + crypto.randomUUID().slice(0, 8).toUpperCase(),
@@ -66,15 +64,7 @@ export function ItemDialog({
   }, [creating]);
   const terms = filter.toLowerCase().trim().split(/\s+/);
   const matches = variants.filter((p) => {
-    const text = [
-      p.name,
-      p.brand,
-      p.category,
-      p.sku,
-      p.barcode,
-      p.colour,
-      p.size,
-    ]
+    const text = [p.name, p.brand, p.category, p.sku, p.colour, p.size]
       .join(" ")
       .toLowerCase();
     return terms.every((term) => text.includes(term));
@@ -90,15 +80,12 @@ export function ItemDialog({
       const price = amount("price");
       const mrp = text("mrp") ? amount("mrp") : price;
       if (mrp < price) throw Error("MRP must be at least the selling price.");
-      const code = text("sku"),
-        barcode = text("barcode");
+      const code = text("sku");
       if (
-        s.products.some((p) =>
-          [p.barcode, p.sku].some((c) => c && (c === code || c === barcode)),
-        )
+        s.products.some((p) => [p.barcode, p.sku].some((c) => c && c === code))
       )
         throw Error(
-          "This SKU or barcode is already in use. Choose the existing product or use a different code.",
+          "This SKU is already in use. Choose the existing product or use a different code.",
         );
       const result = await api("master/product", {
         name: text("name"),
@@ -108,7 +95,7 @@ export function ItemDialog({
         variants: [
           {
             sku: code,
-            barcode,
+            barcode: "",
             size: text("size"),
             colour: text("colour"),
             mrp,
@@ -179,11 +166,7 @@ export function ItemDialog({
           <fieldset disabled={task.busy || !!saved}>
             <label>
               Product name
-              <input
-                name="name"
-                required
-                defaultValue={/^\d+$/.test(filter) ? "" : filter}
-              />
+              <input name="name" required defaultValue={filter} />
             </label>
             <label>
               Category
@@ -192,13 +175,6 @@ export function ItemDialog({
             <label>
               SKU
               <input name="sku" required defaultValue={sku} />
-            </label>
-            <label>
-              Barcode (optional)
-              <input
-                name="barcode"
-                defaultValue={/^\d+$/.test(filter) ? filter : ""}
-              />
             </label>
             <label>
               Size
@@ -287,7 +263,7 @@ export function ItemDialog({
             <Search />
             <input
               aria-label="Find item"
-              placeholder="Name, size, colour, SKU or barcode"
+              placeholder="Name, size, colour or SKU"
               value={filter}
               onChange={(e) => {
                 setFilter(e.target.value);
@@ -297,10 +273,8 @@ export function ItemDialog({
               onKeyDown={(e) => {
                 if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
                 const item =
-                  matches.find(
-                    (p) =>
-                      p.barcode === filter.trim() || p.sku === filter.trim(),
-                  ) ?? (matches.length === 1 ? matches[0] : null);
+                  matches.find((p) => p.sku === filter.trim()) ??
+                  (matches.length === 1 ? matches[0] : null);
                 if (item && available(item, quantities.get(item.id))) add(item);
               }}
             />

@@ -113,23 +113,23 @@ test("browser onboarding, offline queue, reconnect, PDF, thermal print and manua
         (await ctx.request.get(base + icon.src)).headers()["content-type"],
         "image/png",
       );
-    const scanner = page.getByRole("textbox", { name: "Search products" });
-    await scanner.pressSequentially("8901234567890");
-    await scanner.press("Enter");
+    await page
+      .getByLabel("Select item", { exact: true })
+      .selectOption({ label: "Denim jacket" });
     await expect(
-      page.locator(".desktop-bill-line").filter({ hasText: "Denim jacket" }),
+      page.locator(".cartline").filter({ hasText: "Denim jacket" }),
     ).toBeVisible();
     page.once("dialog", (d) => d.accept("Counter one"));
     await page.getByRole("button", { name: "Hold bill" }).click();
     await expect(
-      page.locator(".desktop-bill-line").filter({ hasText: "Denim jacket" }),
+      page.locator(".cartline").filter({ hasText: "Denim jacket" }),
     ).toHaveCount(0);
     await page.getByRole("button", { name: "Resume Counter one" }).click();
     await expect(
-      page.locator(".desktop-bill-line").filter({ hasText: "Denim jacket" }),
+      page.locator(".cartline").filter({ hasText: "Denim jacket" }),
     ).toBeVisible();
     await page
-      .getByRole("button", { name: "Decrease quantity DEN-M", exact: true })
+      .getByRole("button", { name: "Remove DEN-M", exact: true })
       .click();
     // Wait until the empty cart is durable before reloading offline.
     await expect
@@ -181,20 +181,33 @@ test("browser onboarding, offline queue, reconnect, PDF, thermal print and manua
     await ctx.setOffline(true);
     await page.reload();
     await page.getByRole("button", { name: "Create a bill" }).click();
-    await page.getByLabel("Search products").fill("Denim jacket");
-    await page.getByRole("button", { name: /Denim jacket/ }).click();
+    await page
+      .getByLabel("Select item", { exact: true })
+      .selectOption({ label: "Denim jacket" });
     await expect(
-      page.getByRole("button", { name: /L · Blue · 0 left/ }),
+      page
+        .getByLabel("Size and colour DEN-M")
+        .getByRole("option", { name: /L · Blue.*0 left/ }),
     ).toBeDisabled();
-    await page.getByRole("button", { name: /M · Blue · 8 left/ }).click();
+    await expect(page.getByLabel("Size and colour DEN-M")).toHaveValue(
+      s.products.find((p) => p.sku === "DEN-M").id,
+    );
     await page.getByRole("button", { name: "Complete sale" }).click();
     await expect(
       page.getByRole("heading", { name: "Pending sale" }),
     ).toBeVisible();
     await expect(page.getByText(/^Invoice SB-/)).toHaveCount(0);
-    await page.getByLabel("Search products").fill("Denim jacket");
-    await page.getByRole("button", { name: /Denim jacket/ }).click();
-    await page.getByRole("button", { name: /M · Blue · 8 left/ }).click();
+    await page
+      .getByLabel("Select item", { exact: true })
+      .selectOption({ label: "Denim jacket" });
+    await expect(
+      page
+        .getByLabel("Size and colour DEN-M")
+        .getByRole("option", { name: /L · Blue.*0 left/ }),
+    ).toBeDisabled();
+    await expect(page.getByLabel("Size and colour DEN-M")).toHaveValue(
+      s.products.find((p) => p.sku === "DEN-M").id,
+    );
     await page.getByRole("button", { name: "Complete sale" }).click();
     await expect(
       page.getByRole("heading", { name: "Pending sale" }),
@@ -332,8 +345,9 @@ test("shop operator creates a metre product, receives stock, bills a length and 
     await click("Validate and add stock");
     await expect.poll(async () => (await state()).products[0].stock).toBe(2.75);
     await click("Billing");
-    await page.getByLabel("Search products").fill("Test fabric");
-    await page.getByRole("button", { name: /Test fabric/ }).click();
+    await page
+      .getByLabel("Select item", { exact: true })
+      .selectOption({ label: "Test fabric" });
     await fill("Quantity ROLL", 1.5);
     await click("Complete sale");
     await expect(page.getByText(/^Invoice SB-/)).toBeVisible();
@@ -433,10 +447,11 @@ test("shop operator creates a metre product, receives stock, bills a length and 
     await expect.poll(async () => (await state()).products[0].active).toBe(0);
     assert.equal((await state()).products[0].image, "");
     await click("Billing");
-    await page.getByLabel("Search products").fill("Test fabric");
-    await expect(page.getByRole("button", { name: /Test fabric/ })).toHaveCount(
-      0,
-    );
+    await expect(
+      page
+        .getByLabel("Select item", { exact: true })
+        .getByRole("option", { name: /Test fabric/ }),
+    ).toHaveCount(0);
     await ctx.clearCookies();
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await expect(
@@ -463,7 +478,7 @@ test("shop operator creates a metre product, receives stock, bills a length and 
   }
 });
 
-test("mobile catalogue import, Code 128 label, scanner checkout and logout", async () => {
+test("mobile catalogue import, Code 128 label, table checkout and logout", async () => {
   assert.ok(["localhost", "127.0.0.1"].includes(new URL(base).hostname));
   const browser = await chromium.launch({
     executablePath:
@@ -564,9 +579,9 @@ test("mobile catalogue import, Code 128 label, scanner checkout and logout", asy
       lines: [{ variant: state.products[0].id, qty: 2 }],
     });
     await click("Billing");
-    const scan = page.getByRole("textbox", { name: "Search products" });
-    await scan.fill("89012345");
-    await scan.press("Enter");
+    await page
+      .getByLabel("Select item", { exact: true })
+      .selectOption({ label: "Blue tee" });
     await click("Complete sale");
     await expect(page.getByText(/^Invoice SB-/)).toBeVisible();
     await click("Sign out");
@@ -830,13 +845,14 @@ test("desktop billing reuses a phone match, holds safely, then reopens a stocked
     await page
       .getByRole("combobox", { name: "Salesperson", exact: true })
       .selectOption(salesperson.id);
-    const search = page.getByRole("textbox", { name: "Search products" });
-    await search.fill("01234567");
-    await search.press("Enter");
-    const line = page
-      .locator(".desktop-bill-line")
-      .filter({ hasText: "Checked shirt" });
-    await expect(line).toContainText("Shirts");
+
+    const search = page.getByLabel("Select item", { exact: true });
+    await search.selectOption({ label: "Checked shirt" });
+    const line = page.locator(".cartline");
+    await line.locator(".bill-size select").selectOption({ label: "M" });
+    await expect(line.locator(".item-name select")).toHaveValue(
+      seeded.products[0].product,
+    );
     await expect(line.locator(".line-amount")).toHaveText("₹399.00");
     await page.keyboard.press("F4");
     await expect(page.getByLabel("Cash received ₹")).toBeFocused();
@@ -851,7 +867,7 @@ test("desktop billing reuses a phone match, holds safely, then reopens a stocked
       page.getByRole("button", { name: "Complete sale" }),
     ).toBeInViewport();
     await expect(line).toContainText("M");
-    await line.press("Enter");
+    await page.getByLabel("Unit price DEMO-CHECK-M").press("Enter");
     await expect(search).toBeFocused();
     await expect(page.getByText(/^Invoice SB-/)).toHaveCount(0);
     page.once("dialog", (d) => d.accept("Checked shirt hold"));
@@ -915,7 +931,7 @@ test("desktop billing reuses a phone match, holds safely, then reopens a stocked
   }
 });
 
-test("hybrid billing combines picker, size swaps, direct entry, scans and retried opening stock", async () => {
+test("textile billing combines picker, size swaps, row entry and retried opening stock", async () => {
   if (!["localhost", "127.0.0.1"].includes(new URL(base).hostname))
     throw Error("Local testing only");
   const browser = await chromium.launch({
@@ -983,9 +999,23 @@ test("hybrid billing combines picker, size swaps, direct entry, scans and retrie
     await page.getByLabel("Unit price TEE-M").fill("175");
     await page.getByLabel("Size and colour TEE-M").selectOption(id("L"));
     await expect(page.getByLabel("Unit price TEE-L")).toHaveValue("210");
-    await page.getByLabel("Add item directly").selectOption(id("M"));
-    await page.getByLabel("Search products").fill("88000");
-    await page.getByLabel("Search products").press("Enter");
+    await expect(page.locator(".bill-column-head span")).toHaveText([
+      "No.",
+      "Item name",
+      "Size",
+      "Qty",
+      "Rate",
+      "Amount",
+    ]);
+    await expect(page.locator(".pos")).not.toContainText(/barcode|discount/i);
+    await page
+      .getByLabel("Select item", { exact: true })
+      .selectOption({ label: "Cotton shirt" });
+    await page.getByLabel("Quantity TEE-M").fill("2");
+    await page.getByLabel("Quantity TEE-M").press("Enter");
+    await expect(page.getByLabel("Unit price TEE-M")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByLabel("Select item", { exact: true })).toBeFocused();
     await expect(
       page.getByLabel("Quantity TEE-M", { exact: true }),
     ).toHaveValue("2");
