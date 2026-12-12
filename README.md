@@ -90,3 +90,33 @@ For a hosted release, establish a D1 recovery window and export schedule coverin
 ## Deploy from this GitHub branch
 
 In Cloudflare Workers & Pages, import this repository and select the **cloudflare-billing** production branch. Set the Worker name to **stich-bill-retail**, root directory to the repository root, build command to **npm run build**, and deploy command to **npm run deploy:cloud**. Use Node 24. Add build variable **STICH_D1_ID** (the UUID of the dedicated D1 database). The deploy command applies the D1 migrations, then publishes the Worker and its static assets. The Cloudflare build credential needs access to D1. The resulting workers.dev address is the sign-in and registration URL.
+
+## Client addresses
+
+Each shop group shares one tenant across its branches. A client gets a permanent
+address at `/shop/<slug>` on the retail Worker. The same slug at
+`<slug>.stichbill.com` uses that tenant when DNS and HTTPS are active.
+The shop's primary logo and display name are public on its sign-in page.
+Session cookies are host-only. Sign in again on a new hostname and sync pending
+sales on the original address before switching browsers or links.
+
+Visit `/admin` on the Worker or the admin subdomain. The platform key is
+separate from retail accounts. Without ADMIN_KEY no one can unlock the panel.
+New client reserves an address and creates a single-use private link for the
+owner, valid for a day. Reissuing it invalidates the old link. The trial starts
+when the owner finishes setup. Public registration uses a generated suffix
+to avoid claiming an exact client address. The client link also appears under
+Settings in the shop profile. A missing or mismatched shop fails closed.
+
+### External DNS
+
+The production Pages project stichbill-clients runs hosting/_worker.js with
+a production service binding named RETAIL targeting stich-bill-retail.
+For each custom hostname, first add it to that Pages project as a custom
+domain. Add an exact CNAME at the DNS provider for the slug pointing to
+stichbill-clients.pages.dev. Wait for Active status and verify the tenant at
+/api/site over HTTPS. The admin hostname serves only the platform interface.
+Keep existing website, mail, nameservers and wildcard records unchanged.
+Pages requires individual hostnames. A future wildcard setup requires separate
+DNS and certificate provisioning, with only the intended hosts sent to the
+Worker. Never send unclaimed website traffic to a client.

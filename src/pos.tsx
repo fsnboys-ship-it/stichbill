@@ -1,3 +1,4 @@
+import {apiRoot} from "./lib";
 import {
   Search,
   UserRound,
@@ -50,7 +51,7 @@ export function Receipt({ doc }: { doc: Row }) {
             key={x}
             target="_blank"
             rel="noreferrer"
-            href={"/api/invoice/" + doc.id + "?format=" + x.toLowerCase()}
+            href={apiRoot+"invoice/" + doc.id + "?format=" + x.toLowerCase()}
           >
             {x === "PDF" ? "Download PDF" : "Print " + x}
           </a>
@@ -60,7 +61,7 @@ export function Receipt({ doc }: { doc: Row }) {
             onClick={() =>
               t.run(async () => {
                 const response = await fetch(
-                  "/api/invoice/" + doc.id + "?format=pdf",
+                  apiRoot+"invoice/" + doc.id + "?format=pdf",
                 );
                 if (!response.ok) throw Error("Could not load the invoice PDF");
                 const file = new File(

@@ -310,6 +310,123 @@ test("local image isolation, subscription limits, opt-out, signed webhooks and p
       ).status,
       200,
     );
+    const admin = { Authorization: "Bearer " + env.ADMIN_KEY };
+    const portal = async (host, path, body, headers = {}) =>
+      worker.fetch(
+        new Request("https://" + host + ".stichbill.com" + path, {
+          method: body ? "POST" : "GET",
+          headers,
+          body: body ? JSON.stringify(body) : undefined,
+        }),
+        env,
+      );
+    const sites = await (await api("admin", null, "", admin)).json();
+    const home = sites.find((c) => c.id === s.user.t).slug;
+    assert.equal(
+      (await portal(home, "/api/state", null, { cookie: owner })).status,
+      200,
+    );
+    assert.equal(
+      (await portal(home, "/api/state", null, { cookie: other })).status,
+      401,
+    );
+    assert.equal((await portal(home, "/api/admin", null, admin)).status, 403);
+    assert.equal(
+      (await portal("admin", "/api/state", null, { cookie: owner })).status,
+      404,
+    );
+    assert.equal(
+      (await portal("admin", "/api/admin", null, admin)).status,
+      200,
+    );
+    assert.equal((await portal("unused", "/api/site")).status, 404);
+    assert.equal(
+      (
+        await api(
+          "admin",
+          { action: "invite", name: "Reserved", slug: "admin" },
+          "",
+          admin,
+        )
+      ).status,
+      400,
+    );
+    const invitation = { action: "invite", name: "Popai", slug: "popai" };
+    const invite = await (await api("admin", invitation, "", admin)).json();
+    assert.ok(invite.token);
+    const credentials = {
+      email: crypto.randomUUID() + "@example.test",
+      password: crypto.randomUUID(),
+    };
+    const signup = {
+      ...credentials,
+      business: "Ignored",
+      name: "Owner",
+      branch: "Main",
+      shop: "Popai",
+    };
+    assert.equal((await portal("popai", "/api/register", signup)).status, 403);
+    const replacement = await (
+      await api("admin", { ...invitation, action: "reissue" }, "", admin)
+    ).json();
+    assert.equal(
+      (
+        await portal("popai", "/api/register", {
+          ...signup,
+          invite: invite.token,
+        })
+      ).status,
+      403,
+    );
+    const claimed = await api("sites/popai/register", {
+      ...signup,
+      invite: replacement.token,
+    });
+    assert.equal(claimed.status, 200);
+    const popCookie = claimed.headers.get("set-cookie").split(";")[0];
+    assert.equal(
+      (
+        await portal("popai", "/api/register", {
+          ...signup,
+          invite: replacement.token,
+        })
+      ).status,
+      403,
+    );
+    assert.equal((await portal(home, "/api/login", credentials)).status, 401);
+    assert.equal(
+      (await portal("popai", "/api/login", credentials)).status,
+      200,
+    );
+    assert.equal((await api("sites/popai/state", null, owner)).status, 401);
+    assert.equal(
+      (
+        await portal("popai", "/api/file/" + file.id, null, {
+          cookie: popCookie,
+        })
+      ).status,
+      404,
+    );
+    assert.equal(
+      (
+        await portal("popai", "/api/sites/" + home + "/state", null, {
+          cookie: owner,
+        })
+      ).status,
+      404,
+    );
+    assert.equal(
+      (
+        await (
+          await portal("popai", "/api/state", null, { cookie: popCookie })
+        ).json()
+      ).tenant.name,
+      "Popai",
+    );
+    assert.equal(
+      (await portal("popai", "/api/site")).headers.get("cache-control"),
+      "no-store",
+    );
     const party = (
       await (
         await api(

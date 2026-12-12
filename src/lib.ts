@@ -22,9 +22,25 @@ const rupees = new Intl.NumberFormat("en-IN", {
   currency: "INR",
 });
 export const money = (n: number) => rupees.format(n / 100);
+const shopPath =
+  typeof location === "undefined"
+    ? null
+    : location.pathname.match(/^\/shop\/([^/]+)\/?$/);
+export const siteSlug =
+  shopPath?.[1] ??
+  (typeof location !== "undefined" &&
+  location.hostname.endsWith(".stichbill.com")
+    ? location.hostname.split(".")[0]
+    : "");
+export const apiRoot = shopPath
+  ? "/api/sites/" + encodeURIComponent(shopPath[1]) + "/"
+  : "/api/";
+export const scopeKeyName = siteSlug
+  ? "stich-scope:" + siteSlug
+  : "stich-scope";
 export async function api(url: string, body?: unknown) {
   const res = await fetch(
-    "/api/" + url,
+    apiRoot + url,
     body === undefined
       ? {}
       : {

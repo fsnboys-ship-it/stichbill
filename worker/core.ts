@@ -1,3 +1,4 @@
+import { autoSlug, type Site } from "./sites";
 import { z } from "zod";
 export interface Env {
   DB: D1Database;
@@ -114,7 +115,12 @@ export function json(
     },
   });
 }
-export async function login(r: Request, e: Env, register: boolean) {
+export async function login(
+  r: Request,
+  e: Env,
+  register: boolean,
+  site?: Site,
+) {
   const body = await r.json();
   const data = z.object({ email, password: pass }).parse(body);
   const bucket = await digest(
@@ -132,6 +138,21 @@ export async function login(r: Request, e: Env, register: boolean) {
     key = await digest(token),
     life = 43200;
   if (register) {
+    if (
+      site &&
+      (site.t ||
+        !site.invitation ||
+        !site.valid_until ||
+        site.valid_until <= now() ||
+        site.invitation !==
+          (await digest(
+            z
+              .string()
+              .max(100)
+              .parse((body as any).invite ?? ""),
+          )))
+    )
+      fail("A current private setup link is required", 403);
     const {
       business,
       name,
@@ -156,13 +177,38 @@ export async function login(r: Request, e: Env, register: boolean) {
       bid = id(),
       salt = id();
     await e.DB.batch([
-      sql(
-        e,
-        "insert into tenants(id,name,expires) values(?,?,?)",
-        t,
-        business,
-        now() + 14 * 86400,
-      ),
+      // A single transaction checks the invitation again before creating any account.
+      // A stale token yields NULL for the required name and aborts the whole batch.
+      site
+        ? sql(
+            e,
+            "insert into tenants(id,name,expires) values(?,(select name from client_sites where slug=? and t is null and invitation=? and valid_until>unixepoch()),?)",
+            t,
+            site.slug,
+            site.invitation,
+            now() + 14 * 86400,
+          )
+        : sql(
+            e,
+            "insert into tenants(id,name,expires) values(?,?,?)",
+            t,
+            business,
+            now() + 14 * 86400,
+          ),
+      site
+        ? sql(
+            e,
+            "update client_sites set t=?,invitation=null,valid_until=null where slug=?",
+            t,
+            site.slug,
+          )
+        : sql(
+            e,
+            "insert into client_sites(slug,name,t) values(?,?,?)",
+            autoSlug(business, t),
+            business,
+            t,
+          ),
       sql(
         e,
         "insert into users values(?,?,?,?,'owner',?,?,1)",
@@ -204,7 +250,8 @@ export async function login(r: Request, e: Env, register: boolean) {
       data.email,
     );
     const hash = await password(data.password, user?.salt ?? "invalid");
-    if (!user || hash !== user.hash) fail("Incorrect email or password", 401);
+    if (!user || hash !== user.hash || (site && user.t !== site.t))
+      fail("Incorrect email or password", 401);
     await sql(
       e,
       "insert into sessions values(?,?,?)",

@@ -1,3 +1,4 @@
+import {siteFor,logo,adminSites} from "./sites";
 import {
   listGarmentOrders,
   listMeasurements,
@@ -46,10 +47,21 @@ import {
   validatePurchaseDraft,
 } from "./purchase-drafts";
 async function handle(r: Request, e: Env) {
-  const url = new URL(r.url),
-    path = url.pathname,
-    m = r.method;
-  if (path === "/api/meta") return webhook(e, r);
+  const url = new URL(r.url),m=r.method;
+  let path=url.pathname;
+  if(!path.startsWith("/api/")&&!path.startsWith("/i/"))return e.ASSETS.fetch(r)
+  const suffix=".stichbill.com",host=url.hostname;
+  const admin=host==="admin.stichbill.com"
+  const custom=host.endsWith(suffix)&&!admin
+  const match=path.match(/^\/api\/sites\/([^/]+)\/(.+)$/)
+  if(match&&(custom||admin))fail("Unknown shop link",404)
+  if(match){path="/api/"+match[2];url.pathname=path}
+  const slug=custom?host.slice(0,-suffix.length):match?.[1]
+  const site=slug?await siteFor(e,slug):undefined
+  if(admin&&path!=="/api/admin")fail("Administrator portal only",404)
+  if(path==="/api/site"&&m==="GET")return json(site?{slug:site.slug,name:site.name,logo:!!site.logo,pending:!site.t}:null)
+  if(site&&path==="/api/site-logo"&&m==="GET")return logo(e,site)
+  if (path === "/api/meta"&&!site) return webhook(e, r);
   if (path.startsWith("/i/") && m === "GET") {
     const link = await one(
       e,
@@ -57,7 +69,7 @@ async function handle(r: Request, e: Env) {
       await digest(path.slice(3)),
       now(),
     );
-    if (!link) fail("Invoice link expired or unavailable", 404);
+    if (!link || (site && site.t!==link.t)) fail("Invoice link expired or unavailable", 404);
     return printDocument(
       e,
       await invoice(e, link.t, link.doc),
@@ -72,51 +84,14 @@ async function handle(r: Request, e: Env) {
   )
     fail("Invalid origin", 403);
   if (path === "/api/admin") {
-    if (
-      !e.ADMIN_KEY ||
-      r.headers.get("Authorization") !== "Bearer " + e.ADMIN_KEY
-    )
+    if (site || !e.ADMIN_KEY || r.headers.get("Authorization") !== "Bearer " + e.ADMIN_KEY)
       fail("Administrator credentials required", 403);
-    if (m === "GET")
-      return json(
-        await rows(
-          e,
-          "select a.*,(select count(*) from users where t=a.id) staff,(select count(*) from shops where t=a.id) shops,(select count(*) from branches where t=a.id) branches from tenants a",
-        ),
-      );
-    if (m === "POST") {
-      const d = z
-        .object({
-          tenant: z.uuid(),
-          plan: z.enum(["trial", "standard", "pro"]),
-          status: z.enum(["trial", "active", "suspended"]),
-          expires: z.number().int().positive(),
-        })
-        .parse(await r.json());
-      if (!(await one(e, "select id from tenants where id=?", d.tenant)))
-        fail("Unknown tenant", 404);
-      await e.DB.batch([
-        sql(
-          e,
-          "update tenants set plan=?,status=?,expires=? where id=?",
-          d.plan,
-          d.status,
-          d.expires,
-          d.tenant,
-        ),
-        sql(
-          e,
-          "insert into audit(t,action,entity) values(?,'subscription',?)",
-          d.tenant,
-          JSON.stringify(d),
-        ),
-      ]);
-      return json({ ok: true });
-    }
+    return adminSites(r,e)
   }
   if (m === "POST" && ["/api/register", "/api/login"].includes(path))
-    return login(r, e, path.endsWith("register"));
+    return login(r, e, path.endsWith("register"),site);
   const { u, key } = await session(r, e);
+  if(site&&site.t!==u.t)fail("Sign in to this shop",401)
   if (m === "POST" && path === "/api/logout") {
     await sql(e, "delete from sessions where token=?", key).run();
     return json({ ok: true }, 200, { "Set-Cookie": cookie("", 0) });

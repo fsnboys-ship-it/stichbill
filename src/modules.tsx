@@ -1,3 +1,4 @@
+import {apiRoot} from "./lib";
 import { CatalogueFile } from "./catalogue-file";
 import { GreetingCardCampaign } from "./campaign-cards";
 import { BarcodeLabel } from "./barcode";
@@ -22,7 +23,7 @@ const pairs = (list: Row[], key = "name") =>
 const paise = (v: number) => Math.round(v * 100);
 async function upload(file: File | null) {
   if (!file) return "";
-  const r = await fetch("/api/file", { method: "POST", body: file });
+  const r = await fetch(apiRoot+"file", { method: "POST", body: file });
   const v: any = await r.json();
   if (!r.ok) throw Error(v.error);
   return v.id;
@@ -525,6 +526,7 @@ export function Business({ s, reload }: Props) {
   return (
     <>
       <Panel title="Shop profile">
+ {s.tenant.slug&&<p>Client link · <a href={"https://stich-bill-retail.fsnboys-stichbill-2026.workers.dev/shop/"+s.tenant.slug} target="_blank" rel="noreferrer">{s.tenant.slug} ↗</a></p>}
         <button onClick={() => set(!add)}>
           {add ? "Edit current shop" : "Add another shop"}
         </button>
@@ -1192,7 +1194,7 @@ export function Marketing({ s, reload }: Props) {
               <a
                 target="_blank"
                 rel="noreferrer"
-                href={"/api/file/" + c.card_image}
+                href={apiRoot+"file/" + c.card_image}
               >
                 Greeting card
               </a>

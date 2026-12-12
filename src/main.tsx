@@ -34,7 +34,9 @@ import {
   Marketing,
   Exchange,
 } from "./modules";
-import { Form, field, Panel, select, Table, WeekChart } from "./ui";
+import { Admin } from "./portal";
+import { siteSlug, scopeKeyName, apiRoot } from "./lib";
+import { Form, field, Panel, Table, WeekChart } from "./ui";
 import {
   PanelLeft,
   CalendarDays,
@@ -150,84 +152,44 @@ function ShopStatus() {
   );
 }
 
-function Admin() {
-  const [token, set] = useState(""),
-    [tenants, list] = useState<Row[]>([]),
-    task = useTask();
-  async function req(d?: Row) {
-    const r = await fetch("/api/admin", {
-      method: d ? "POST" : "GET",
-      headers: {
-        Authorization: "Bearer " + token,
-        "Content-Type": "application/json",
-      },
-      body: d ? JSON.stringify(d) : undefined,
-    });
-    const x: any = await r.json();
-    if (!r.ok) throw Error(x.error);
-    return x;
-  }
-  return (
-    <main>
-      <h1>Platform administration</h1>
-      <Panel title="Tenant subscriptions">
-        <label>
-          Platform access key
-          <input
-            type="password"
-            value={token}
-            onChange={(e) => set(e.target.value)}
-          />
-        </label>
-        <button onClick={() => task.run(async () => list(await req()))}>
-          Load tenants
-        </button>
-        <p>{task.error}</p>
-        <Table
-          headers={["Tenant", "Plan", "Status", "Shops", "Branches", "Staff"]}
-          rows={tenants.map((t) => [
-            t.name,
-            t.plan,
-            t.status,
-            t.shops,
-            t.branches,
-            t.staff,
-          ])}
-        />
-        {!!tenants.length && (
-          <Form
-            fields={[
-              select(
-                "tenant",
-                "Tenant",
-                tenants.map((t) => [t.id, t.name]),
-              ),
-              select("plan", "Plan", ["trial", "standard", "pro"]),
-              select("status", "Status", ["trial", "active", "suspended"]),
-              { name: "date", title: "Access through", type: "date" },
-            ]}
-            action="Update subscription"
-            submit={async (d) => {
-              await req({
-                ...d,
-                expires: Math.floor(Date.parse(d.date + "T23:59:59Z") / 1000),
-              });
-              list(await req());
-            }}
-          />
-        )}
-      </Panel>
-    </main>
+function Portal() {
+  const [site, loadSite] = useState<Row | null>(null),
+    [failure, fail] = useState("");
+  const [invite] = useState(
+    () => new URLSearchParams(location.hash.slice(1)).get("setup") ?? "",
   );
+  useEffect(() => {
+    if (invite) history.replaceState(null, "", location.pathname);
+    api("site")
+      .then((data) => {
+        if (!data || data.slug !== siteSlug) throw Error("Unknown shop link");
+        document.title = data.name + " | StitchBill";
+        loadSite(data);
+      })
+      .catch((e) => {
+        const cached = sessionStorage.getItem(scopeKeyName + ":brand");
+        if (!e.status && cached && sessionStorage.getItem(scopeKeyName))
+          loadSite(JSON.parse(cached));
+        else fail(e.message);
+      });
+  }, []);
+  if (!site)
+    return (
+      <section className="panel site-message">
+        <img src="/stitchbill-logo.png" alt="StitchBill" />
+        <h2>{failure || "Opening your shop…"}</h2>
+      </section>
+    );
+  return <App site={site} invite={invite} />;
 }
-function App() {
+function App({ site, invite = "" }: { site?: Row; invite?: string }) {
   const [s, set] = useState<State | null>(null),
     [compact, collapse] = useState(
       () => localStorage.getItem("stitchbill-compact") === "true",
     ),
     [screen, go] = useState("Dashboard"),
     [tab, setTab] = useState(""),
-    [register, reg] = useState(false),
+    [register, reg] = useState(!!site?.pending && !!invite),
     [loading, load] = useState(true),
     [problem, err] = useState(""),
     task = useTask();
@@ -241,8 +203,8 @@ function App() {
         seq === request.current &&
         (error.status === 401 || error.status === 403)
       ) {
-        const scopeKey = sessionStorage.getItem("stich-scope");
-        sessionStorage.removeItem("stich-scope");
+        const scopeKey = sessionStorage.getItem(scopeKeyName);
+        sessionStorage.removeItem(scopeKeyName);
         set(null);
         if (scopeKey)
           await clearDeviceUser(
@@ -252,9 +214,14 @@ function App() {
       throw error;
     });
     if (seq !== request.current) return;
+    if (site)
+      sessionStorage.setItem(
+        scopeKeyName + ":brand",
+        JSON.stringify({ ...site, pending: false }),
+      );
     set(x);
     const k = scope(x);
-    sessionStorage.setItem("stich-scope", k);
+    sessionStorage.setItem(scopeKeyName, k);
     if (
       view.startsWith("Dashboard") ||
       view === "Billing/" ||
@@ -279,11 +246,11 @@ function App() {
   useEffect(() => {
     refresh()
       .catch(async (e) => {
-        const k = sessionStorage.getItem("stich-scope");
+        const k = sessionStorage.getItem(scopeKeyName);
         if (!e.status && k) {
           const saved = await store(k + "/state");
           if (saved && saved.user.sessionExpires <= Date.now() / 1000) {
-            sessionStorage.removeItem("stich-scope");
+            sessionStorage.removeItem(scopeKeyName);
             await clearDeviceUser(k.split("/").slice(0, 2).join("/") + "/");
           }
           if (saved && saved.user.sessionExpires > Date.now() / 1000) {
@@ -299,7 +266,7 @@ function App() {
     if (!s?.user.sessionExpires) return;
     const timer = setTimeout(
       () => {
-        sessionStorage.removeItem("stich-scope");
+        sessionStorage.removeItem(scopeKeyName);
         set(null);
         void clearDeviceUser(s.user.t + "/" + s.user.id + "/");
         err("Session expired. Sign in to continue.");
@@ -322,7 +289,7 @@ function App() {
       }
       if (!current) return;
       ++request.current;
-      sessionStorage.removeItem("stich-scope");
+      sessionStorage.removeItem(scopeKeyName);
       set(null);
       await clearDeviceUser(prefix);
       err("Access changed. Sign in again.");
@@ -337,13 +304,13 @@ function App() {
       window.removeEventListener("online", check);
     };
   }, [s?.user.id, s?.user.role, s?.branch]);
-  if (location.pathname === "/admin") return <Admin />;
+
   if (loading) return <main>Opening StitchBill…</main>;
   if (!s)
     return (
       <div className="auth">
         <div className="authbrand">
-          <h1>Your retail workspace</h1>
+          <h1>{site?.name ?? "Your retail workspace"}</h1>
           <p>Manage sales, stock and customers in one place.</p>
         </div>
         <section className="panel">
@@ -352,38 +319,77 @@ function App() {
             src="/stitchbill-logo.png"
             alt="StitchBill"
           />
-          <h2>{register ? "Set up your shop" : "Sign in to your shop"}</h2>
-          <Form
-            key={String(register)}
-            fields={[
-              ...(register
-                ? [
-                    field("business", "Business name"),
-                    field("name", "Your name"),
-                    field("shop", "Shop name"),
-                    field("branch", "First branch"),
-                    field("phone", "Shop phone", true),
-                  ]
-                : []),
-              { name: "email", title: "Email", type: "email" },
-              {
-                name: "password",
-                title: "Password (12+ characters)",
-                type: "password",
-              },
-            ]}
-            action={register ? "Create shop and open billing" : "Sign in"}
-            submit={async (d) => {
-              await api(register ? "register" : "login", d);
-              await refresh(undefined, register ? "Billing/" : "Dashboard/");
-              go(register ? "Billing" : "Dashboard");
-            }}
-          />
-          <button className="link" onClick={() => reg(!register)}>
-            {register
-              ? "Already registered? Sign in"
-              : "Create a business account"}
-          </button>
+          {site?.logo && (
+            <img
+              alt={site.name}
+              src={apiRoot + "site-logo"}
+              className="client-mark"
+            />
+          )}
+          {site?.pending && !register ? (
+            <>
+              <h2>{site.name}</h2>
+              <p>
+                This shop is awaiting setup. The owner needs a private setup
+                link from StitchBill.
+              </p>
+            </>
+          ) : (
+            <>
+              <h2>
+                {register
+                  ? "Set up " + (site?.name ?? "your shop")
+                  : site
+                    ? "Sign in to " + site.name
+                    : "Sign in to your shop"}
+              </h2>
+              <Form
+                key={String(register)}
+                fields={[
+                  ...(register
+                    ? [
+                        ...(!site ? [field("business", "Business name")] : []),
+                        field("name", "Your name"),
+                        field("shop", "Shop name"),
+                        field("branch", "First branch"),
+                        field("phone", "Shop phone", true),
+                      ]
+                    : []),
+                  { name: "email", title: "Email", type: "email" },
+                  {
+                    name: "password",
+                    title: "Password (12+ characters)",
+                    type: "password",
+                  },
+                ]}
+                action={register ? "Create shop and open billing" : "Sign in"}
+                submit={async (d) => {
+                  await api(
+                    register ? "register" : "login",
+                    site && register
+                      ? { ...d, business: site.name, invite }
+                      : d,
+                  );
+                  if (site && register) {
+                    location.replace(location.pathname);
+                    return;
+                  }
+                  await refresh(
+                    undefined,
+                    register ? "Billing/" : "Dashboard/",
+                  );
+                  go(register ? "Billing" : "Dashboard");
+                }}
+              />
+              {!site && (
+                <button className="link" onClick={() => reg(!register)}>
+                  {register
+                    ? "Already registered? Sign in"
+                    : "Create a business account"}
+                </button>
+              )}
+            </>
+          )}
           <p>{problem}</p>
         </section>
       </div>
@@ -508,7 +514,7 @@ function App() {
                     );
                 await api("logout", {});
                 await clearDeviceUser(prefix);
-                sessionStorage.removeItem("stich-scope");
+                sessionStorage.removeItem(scopeKeyName);
                 set(null);
                 go("Dashboard");
                 setTab("");
@@ -746,6 +752,15 @@ function App() {
     </div>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(
+  location.hostname === "admin.stichbill.com" ||
+    (!siteSlug && location.pathname === "/admin") ? (
+    <Admin />
+  ) : siteSlug ? (
+    <Portal />
+  ) : (
+    <App />
+  ),
+);
 if ("serviceWorker" in navigator)
   navigator.serviceWorker.register("/sw.js").catch(() => {});

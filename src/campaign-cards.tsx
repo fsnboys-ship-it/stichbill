@@ -1,3 +1,4 @@
+import {apiRoot} from "./lib";
 import { useEffect, useState } from "react";
 import { api, useTask } from "./lib";
 import {
@@ -57,7 +58,7 @@ function loadLogo(id: string) {
       reject(
         Error("The shop logo could not be loaded. Try the preview again."),
       );
-    image.src = "/api/file/" + encodeURIComponent(id);
+    image.src = apiRoot+"file/" + encodeURIComponent(id);
   });
 }
 
@@ -433,7 +434,7 @@ export function GreetingCardCampaign({
               void task.run(async () => {
                 let image = preview.card.image;
                 if (!image) {
-                  const response = await fetch("/api/file", {
+                  const response = await fetch(apiRoot+"file", {
                     method: "POST",
                     headers: { "Idempotency-Key": preview.key },
                     body: preview.blob,

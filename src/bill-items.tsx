@@ -1,3 +1,4 @@
+import {apiRoot} from "./lib";
 import { useEffect, useRef, useState } from "react";
 import { PackagePlus, Search, X } from "lucide-react";
 import { api, money, useTask, type Row, type State } from "./lib";
@@ -8,7 +9,7 @@ export function ProductPhoto({ product }: { product: Row }) {
       className="bill-photo"
       loading="lazy"
       alt=""
-      src={"/api/file/" + encodeURIComponent(product.image)}
+      src={apiRoot+"file/" + encodeURIComponent(product.image)}
       onError={(e) => (e.currentTarget.hidden = true)}
     />
   ) : null;

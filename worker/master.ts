@@ -128,7 +128,7 @@ export async function state(
       : [],
     one(
       e,
-      "select a.*,p.shops,p.branches,p.staff,p.marketing from tenants a join plans p on p.id=a.plan where a.id=?",
+      "select a.*,(select slug from client_sites where t=a.id) slug,p.shops,p.branches,p.staff,p.marketing from tenants a join plans p on p.id=a.plan where a.id=?",
       u.t,
     ),
     lead && needs("Inventory")

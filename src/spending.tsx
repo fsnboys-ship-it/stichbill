@@ -1,3 +1,4 @@
+import {apiRoot} from "./lib";
 import { businessDay } from "../shared/business-date";
 import { useEffect, useState } from "react";
 import { api, csv, money, type Row, type State, useTask } from "./lib";
@@ -357,7 +358,7 @@ export function Spending({
               <div>
                 <button onClick={() => editing(x)}>Edit expense</button>{" "}
                 {x.has_receipt ? (
-                  <a href={"/api/outgoings/" + x.id + "/receipt"}>
+                  <a href={apiRoot+"outgoings/" + x.id + "/receipt"}>
                     Download receipt
                   </a>
                 ) : (
@@ -371,7 +372,7 @@ export function Spending({
                         if (file)
                           void task.run(async () => {
                             const r = await fetch(
-                              "/api/outgoings/" + x.id + "/receipt",
+                              apiRoot+"outgoings/" + x.id + "/receipt",
                               { method: "POST", body: file },
                             );
                             if (!r.ok)
