@@ -33,14 +33,10 @@ test("browser onboarding, offline queue, reconnect, PDF, thermal print and manua
       .click();
     await expect(page.getByRole("heading", { name: "Billing" })).toBeVisible();
     await expect(page.getByRole("img", { name: "StitchBill" })).toBeVisible();
-    await page.getByRole("button", { name: "New customer" }).click();
-    await page.getByLabel("Name", { exact: true }).fill("Lena Customer");
-    await page.getByLabel("Phone with country code").fill("9876543210");
-    await page.getByLabel("Email", { exact: true }).fill("lena@example.test");
-    await page.getByRole("button", { name: "Save customer" }).click();
-    await expect(
-      page.getByRole("option", { name: "Lena Customer" }),
-    ).toBeAttached();
+    await expect(page.getByLabel("Customer name")).toBeFocused();
+    await page.getByLabel("Customer name").fill("Lena Customer");
+    await expect(page.locator(".buyer-note")).toContainText("New customer");
+    await page.getByLabel("Customer name").clear();
     await page.getByRole("button", { name: "Expenses", exact: true }).click();
     await page.getByLabel("Amount paid ₹").fill("10");
     await page.getByRole("button", { name: "Save expense" }).click();
@@ -821,21 +817,19 @@ test("desktop billing reuses a phone match, holds safely, then reopens a stocked
     await expect(
       page.getByRole("heading", { name: "Customer and salesperson" }),
     ).toBeVisible();
-    await click("New customer");
-    await page.getByLabel("Name", { exact: true }).fill("Sample No Phone");
-    await click("Save customer");
-    await expect(
-      page.getByRole("option", { name: "Sample No Phone" }),
-    ).toBeAttached();
+    const name = page.getByLabel("Customer name");
+    const mobile = page.getByLabel("Mobile (optional)");
+    await name.fill("Sample No Phone");
+    await expect(page.locator(".buyer-note")).toContainText("New customer");
     assert.equal(
-      (await api("state")).contacts.find((c) => c.name === "Sample No Phone")
-        .phone,
-      "",
+      (await api("state")).contacts.some((c) => c.name === "Sample No Phone"),
+      false,
     );
-    await page.getByLabel("Customer phone lookup").fill("+91 98765 43210");
-    await expect(
-      page.getByRole("combobox", { name: "Customer", exact: true }),
-    ).toHaveValue(legacy.id);
+    await name.fill("test returning");
+    await expect(mobile).toHaveValue("9876543210");
+    await name.fill("Test Ret");
+    await page.getByRole("option", { name: /Test Returning/ }).click();
+    await expect(name).toHaveValue("Test Returning");
     await page
       .getByRole("combobox", { name: "Salesperson", exact: true })
       .selectOption(salesperson.id);
@@ -860,7 +854,7 @@ test("desktop billing reuses a phone match, holds safely, then reopens a stocked
       page.getByRole("button", { name: "Complete sale" }),
     ).toBeInViewport();
     await expect(line).toContainText("M");
-    await page.getByLabel("Unit price DEMO-CHECK-M").press("Enter");
+    await page.getByLabel("Quantity DEMO-CHECK-M").press("Enter");
     await expect(search).toBeFocused();
     await expect(page.getByText(/^Invoice SB-/)).toHaveCount(0);
     page.once("dialog", (d) => d.accept("Checked shirt hold"));
@@ -873,9 +867,8 @@ test("desktop billing reuses a phone match, holds safely, then reopens a stocked
     await page.reload();
     await click("Create a bill");
     await click("Resume Checked shirt hold");
-    await expect(
-      page.getByRole("combobox", { name: "Customer", exact: true }),
-    ).toHaveValue(legacy.id);
+    await expect(name).toHaveValue("Test Returning");
+    await expect(mobile).toHaveValue("9876543210");
     await expect(
       page.getByRole("combobox", { name: "Salesperson", exact: true }),
     ).toHaveValue(salesperson.id);
@@ -924,7 +917,7 @@ test("desktop billing reuses a phone match, holds safely, then reopens a stocked
   }
 });
 
-test("textile billing combines picker, size swaps, row entry and retried opening stock", async () => {
+test("textile billing limits item entry to inventory and saves a discounted partial UPI sale", async () => {
   if (!["localhost", "127.0.0.1"].includes(new URL(base).hostname))
     throw Error("Local testing only");
   const browser = await chromium.launch({
@@ -1016,18 +1009,22 @@ test("textile billing combines picker, size swaps, row entry and retried opening
     await dlg.getByLabel("Find item").fill("blue TEE-M");
     await dlg.getByRole("button", { name: /TEE-M/ }).click();
     const id = (size) => products.find((p) => p.size === size).id;
-    await page.getByLabel("Unit price TEE-M").fill("175");
+    await expect(dlg.getByText("New product")).toHaveCount(0);
     await page.getByLabel("Size and colour TEE-M").selectOption(id("L"));
-    await expect(page.getByLabel("Unit price TEE-L")).toHaveValue("210");
+    await expect(page.locator(".line-amount")).toHaveText("₹210.00");
     await expect(page.locator(".bill-column-head span")).toHaveText([
-      "No.",
-      "Item name",
+      "Sl. No.",
+      "Product name",
       "Size",
       "Qty",
-      "Rate",
-      "Amount",
+      "Category",
+      "Total",
     ]);
-    await expect(page.locator(".pos")).not.toContainText(/barcode|discount/i);
+    await expect(page.locator(".bill-category")).toHaveText("Shirts");
+    await expect(page.locator(".pos")).not.toContainText(
+      /barcode|New product/i,
+    );
+    await expect(page.locator(".item-name img,.product-mark")).toHaveCount(0);
     await page.getByLabel("Select item", { exact: true }).fill("blue cot M");
     await page.getByLabel("Select item", { exact: true }).press("Enter");
     await click("Add one TEE-M");
@@ -1040,49 +1037,40 @@ test("textile billing combines picker, size swaps, row entry and retried opening
     ).toHaveValue("1");
     await page.getByLabel("Quantity TEE-M").fill("2");
     await page.getByLabel("Quantity TEE-M").press("Enter");
-    await expect(page.getByLabel("Unit price TEE-M")).toBeFocused();
-    await page.keyboard.press("Enter");
     await expect(page.getByLabel("Select item", { exact: true })).toBeFocused();
     await expect(
       page.getByLabel("Quantity TEE-M", { exact: true }),
     ).toHaveValue("2");
     await click("Add item");
     await expect(dlg.getByRole("button", { name: /TEE-M/ })).toBeDisabled();
+    await expect(dlg.getByText("New product")).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await click("New product");
-    await dlg.getByLabel("Product name").fill("New scarf");
-    await dlg.getByLabel("Selling price").fill("100");
-    await dlg.getByLabel("Cost per piece").fill("50");
-    await dlg.getByLabel("Opening stock").fill("4");
-    // Lose the response after the opening document was actually posted.
-    await page.route(
-      "**/api/doc",
-      async (route) => {
-        const posted = await route.fetch();
-        assert.ok(posted.ok());
-        await route.abort();
-      },
-      { times: 1 },
-    );
-    await click("Save & add one");
-    await expect(dlg.getByRole("alert")).toContainText("Product saved");
-    await click("Retry");
-    await expect(dlg).toHaveCount(0);
-    await expect(page.locator(".cartline")).toHaveCount(3);
+    await page.getByLabel("Discount ₹", { exact: true }).fill("10");
+    await page.getByLabel("Partial payment").check();
+    await page.getByLabel("Paid now ₹").fill("250");
+    await click("UPI");
     await expect(page.locator(".checkout-footer .total")).toContainText(
-      "₹710.00",
+      "₹600.00",
     );
+    await expect(page.getByText(/Balance due/)).toContainText("₹350.00");
+    await click("Complete sale");
+    await expect(
+      page.getByText(/Enter a customer name for partial/),
+    ).toBeVisible();
+    await page.getByLabel("Customer name").fill("New Buyer");
     await page.setViewportSize({ width: 390, height: 844 });
-    await click("Add item");
-    await expect(dlg.getByRole("button", { name: /New scarf/ })).toContainText(
-      "3 left",
-    );
-    await dlg.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(page.getByLabel("Customer name")).toHaveValue("New Buyer");
     await click("Complete sale");
     await expect(page.getByText(/^Invoice SB-/)).toBeVisible();
     const result = await api("state");
-    assert.equal(result.products.length, 3);
-    assert.equal(result.products.find((p) => p.name === "New scarf").stock, 3);
+    const buyers = result.contacts.filter((c) => c.name === "New Buyer");
+    assert.equal(buyers.length, 1);
+    assert.equal(buyers[0].balance, 35000);
+    const sale = result.docs.find((d) => d.kind === "sale");
+    assert.equal(sale.party, buyers[0].id);
+    assert.equal(sale.total, 60000);
+    assert.equal(result.payments.find((p) => p.method === "UPI").amount, 25000);
+    assert.equal(result.products.length, 2);
     assert.equal(result.products.find((p) => p.sku === "TEE-M").stock, 0);
     assert.equal(result.products.find((p) => p.sku === "TEE-L").stock, 1);
     await click("Purchase entry / return");

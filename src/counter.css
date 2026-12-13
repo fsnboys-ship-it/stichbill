@@ -394,14 +394,6 @@ button.new-product,
   }
 }
 
-.counter .jump-payment {
-  position: fixed;
-  right: 16px;
-  bottom: 14px;
-  z-index: 4;
-  box-shadow: 0 4px 15px #18375636;
-  background: var(--green);
-}
 .bill-tools,
 .bill-extras,
 .payment-body,
@@ -679,7 +671,7 @@ button.new-product,
     grid-row: 2;
   }
   .bill-tools button:first-child,
-  .bill-tools button:nth-child(3) {
+  .bill-tools .payment-shortcut {
     display: none;
   }
   .hold-actions {
@@ -1209,5 +1201,190 @@ button.new-product,
   }
   .checkout-footer .total + button svg {
     display: none;
+  }
+}
+
+/* Name-first counter */
+.customer-fields {
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr) minmax(0, 1fr);
+  row-gap: 6px;
+}
+.customer-lookup {
+  position: relative;
+  min-width: 0;
+}
+.customer-lookup > input {
+  width: 100%;
+}
+#customer-options {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  width: 100%;
+  min-width: min(310px, 80vw);
+  z-index: 12;
+  border: 1px solid #c3d8ee;
+  border-radius: 10px;
+  background: white;
+  box-shadow: 0 10px 25px #1339651f;
+  max-height: min(250px, 38dvh);
+  overflow: auto;
+  padding: 4px;
+}
+#customer-options button {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  background: white;
+  color: var(--ink);
+  border: none;
+  text-align: left;
+}
+#customer-options button:is(:hover, :focus, [aria-selected="true"]) {
+  background: #edf5ff;
+}
+#customer-options span {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+.customer-fields p {
+  font-size: 0.86rem;
+}
+.buyer-note {
+  color: #067556;
+}
+.buyer-warning {
+  color: #a13c12;
+}
+.textile-grid .bill-category {
+  overflow-wrap: anywhere;
+  color: #48617b;
+  font-size: 0.93rem;
+}
+@media (min-width: 741px) {
+  .textile-grid > [role="row"] {
+    grid-template-columns:
+      72px minmax(0, 2fr) minmax(105px, 1fr) minmax(120px, 0.9fr)
+      minmax(90px, 1fr) minmax(135px, 1fr);
+  }
+  .textile-grid [role="row"] > :nth-child(5) {
+    justify-content: flex-start;
+    padding-right: 5px;
+  }
+}
+.bill-entry,
+.payment-medium,
+.bill-entry label,
+.gross-amount {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.bill-entry {
+  width: 100%;
+  gap: 10px 22px;
+}
+.payment-medium > span,
+.gross-amount,
+.bill-entry label {
+  color: #425873;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.gross-amount strong {
+  color: var(--ink);
+  font-size: 1.12rem;
+  font-variant-numeric: tabular-nums;
+}
+.payment-medium .pay-options {
+  width: auto;
+}
+.pos .payment-body .bill-entry input[type="number"] {
+  width: 106px;
+}
+.part-toggle {
+  cursor: pointer;
+}
+.part-toggle input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--blue);
+}
+.payment-panel .checkout-footer .total strong {
+  color: #087755;
+}
+@media (max-width: 850px) {
+  .counter .customer-fields {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .customer-fields .customer-lookup,
+  .customer-fields p {
+    grid-column: 1/-1;
+  }
+  .customer-fields > label:last-of-type {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .bill-entry,
+  .payment-medium {
+    width: 100%;
+    gap: 10px;
+    justify-content: space-between;
+  }
+  .payment-medium > span {
+    width: 100%;
+  }
+  .payment-medium .pay-options {
+    flex: 1;
+  }
+  .payment-panel .payment-body .payment-medium .pay-select {
+    flex: 0 1 88px;
+  }
+  .bill-entry .gross-amount {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .payment-panel .payment-body .bill-entry label {
+    justify-content: space-between;
+  }
+}
+@media (max-width: 540px) {
+  .counter .customer-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .customer-fields > label:last-of-type {
+    grid-column: 1;
+    grid-row: 3;
+  }
+  .bill-entry label {
+    width: 100%;
+  }
+  .bill-entry .part-toggle {
+    flex-direction: row-reverse;
+  }
+  .payment-medium .pay-options button {
+    font-size: 0.84rem;
+    gap: 4px;
+  }
+  .payment-medium .pay-options svg {
+    display: none;
+  }
+}
+
+.counter .jump-payment {
+  color: #087755;
+  background: #e7f7f1;
+  min-height: 42px;
+}
+.counter .bill-tools .jump-payment svg {
+  width: 16px;
+}
+@media (max-width: 740px) {
+  .counter .bill-tools .jump-payment {
+    font-size: 0.84rem;
+    padding-inline: 6px;
   }
 }

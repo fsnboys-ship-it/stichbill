@@ -1,15 +1,6 @@
 import { useMemo, type RefObject } from "react";
-import {
-  Trash2,
-  Plus,
-  Minus,
-  Package,
-  Shirt,
-  Scissors,
-  Table2,
-} from "lucide-react";
+import { Trash2, Plus, Minus, Table2 } from "lucide-react";
 import { money, type Row } from "./lib";
-import { ProductPhoto } from "./bill-items";
 import { ItemSearch, useCatalogue } from "./item-search";
 
 export type CartLine = {
@@ -24,7 +15,6 @@ export function BillTable({
   lines,
   totals,
   quantities,
-  canPrice,
   ready,
   next,
   add,
@@ -36,7 +26,6 @@ export function BillTable({
   lines: (CartLine & Row)[];
   totals: number[];
   quantities: Map<string, number>;
-  canPrice: boolean;
   ready: boolean;
   next: RefObject<HTMLInputElement | null>;
   add: (product: Row) => void;
@@ -76,16 +65,17 @@ export function BillTable({
     <>
       <div className="textile-grid" role="table" aria-label="Bill items">
         <div className="bill-column-head" role="row">
-          {["No.", "Item name", "Size", "Qty", "Rate", "Amount"].map((h) => (
-            <span key={h} role="columnheader">
-              {h}
-            </span>
-          ))}
+          {["Sl. No.", "Product name", "Size", "Qty", "Category", "Total"].map(
+            (h) => (
+              <span key={h} role="columnheader">
+                {h}
+              </span>
+            ),
+          )}
         </div>
         {lines.map((l, index) => {
           const sizes = styles.get(l.product) ?? [];
           const piece = ["piece", "pieces", "pcs"].includes(l.unit ?? "piece");
-          const Icon = piece ? Shirt : (l.scale ?? 1) > 1 ? Scissors : Package;
           const stepper = piece && (l.scale ?? 1) === 1;
 
           const label = (v: Row) =>
@@ -112,22 +102,11 @@ export function BillTable({
                   return;
                 e.preventDefault();
                 if (!e.target.reportValidity()) return;
-                const rate =
-                  e.currentTarget.querySelector<HTMLInputElement>(
-                    ".bill-rate input",
-                  );
-                (rate && rate !== e.target ? rate : next.current)?.focus();
+                next.current?.focus();
               }}
             >
               <span role="cell">{index + 1}</span>
               <div role="cell" className="item-name">
-                {l.image ? (
-                  <ProductPhoto product={l} />
-                ) : (
-                  <span className="product-mark" aria-hidden="true">
-                    <Icon />
-                  </span>
-                )}
                 <ItemSearch
                   label={"Item name row " + (index + 1)}
                   catalogue={catalogue}
@@ -217,31 +196,10 @@ export function BillTable({
                 </div>
                 {l.unit && !piece && <small>{l.unit}</small>}
               </div>
-              <div role="cell" className="bill-rate" data-label="Rate">
-                {canPrice ? (
-                  <>
-                    <span>₹</span>
-                    <input
-                      aria-label={"Unit price " + l.sku}
-                      type="number"
-                      step=".01"
-                      min="0"
-                      value={(l.price ?? 0) / 100}
-                      onFocus={(e) => e.target.select()}
-                      onChange={(e) =>
-                        update(l.variant, {
-                          priceOverride: Math.round(
-                            Number(e.target.value) * 100,
-                          ),
-                        })
-                      }
-                    />
-                  </>
-                ) : (
-                  money(l.price ?? 0)
-                )}
+              <div role="cell" className="bill-category" data-label="Category">
+                {l.category || "—"}
               </div>
-              <div role="cell" className="bill-amount" data-label="Amount">
+              <div role="cell" className="bill-amount" data-label="Total">
                 <strong className="line-amount">
                   {totals[index] === undefined ? "—" : money(totals[index])}
                 </strong>

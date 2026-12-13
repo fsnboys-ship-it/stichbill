@@ -1,14 +1,9 @@
-import {apiRoot} from "./lib";
+import { apiRoot } from "./lib";
 import {
-  Search,
-  UserRound,
-  ContactRound,
   Ticket,
   ArrowRight,
-  UserPlus,
   Pause,
   Plus,
-  PackagePlus,
   Banknote,
   CreditCard,
   QrCode,
@@ -34,7 +29,13 @@ import { proportional, scaledQuantity } from "../shared/quantity";
 import { quote } from "../worker/pricing";
 import { phoneIdentity } from "../shared/customer-phone";
 import { normalizeOfferCode, offerCodePattern } from "../shared/campaign-card";
-import { Form, Panel, field } from "./ui";
+import {
+  CustomerFields,
+  resolveBuyer,
+  emptyBuyer,
+  type Buyer,
+} from "./billing-customer";
+import { Panel } from "./ui";
 type Cart = CartLine[];
 export function Receipt({ doc }: { doc: Row }) {
   const [share, set] = useState(""),
@@ -51,7 +52,7 @@ export function Receipt({ doc }: { doc: Row }) {
             key={x}
             target="_blank"
             rel="noreferrer"
-            href={apiRoot+"invoice/" + doc.id + "?format=" + x.toLowerCase()}
+            href={apiRoot + "invoice/" + doc.id + "?format=" + x.toLowerCase()}
           >
             {x === "PDF" ? "Download PDF" : "Print " + x}
           </a>
@@ -61,7 +62,7 @@ export function Receipt({ doc }: { doc: Row }) {
             onClick={() =>
               t.run(async () => {
                 const response = await fetch(
-                  apiRoot+"invoice/" + doc.id + "?format=pdf",
+                  apiRoot + "invoice/" + doc.id + "?format=pdf",
                 );
                 if (!response.ok) throw Error("Could not load the invoice PDF");
                 const file = new File(
@@ -110,17 +111,17 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
   const key = scope(s),
     [cart, setCart] = useState<Cart>([]),
     [held, setHeld] = useState<Row[]>([]),
-    [picker, setPicker] = useState<
-      "browse" | "create" | { grid: string } | null
-    >(null),
-    [party, pick] = useState(""),
-    [customerSearch, searchCustomer] = useState(""),
+    [picker, setPicker] = useState<"browse" | { grid: string } | null>(null),
+    [buyer, setBuyer] = useState<Buyer>(emptyBuyer),
+    [partial, setPartial] = useState(false),
+    [paidNow, setPaidNow] = useState(""),
+    nameRef = useRef<HTMLInputElement>(null),
+    partialRef = useRef<HTMLInputElement>(null),
     [cashReceived, setCashReceived] = useState(""),
     [offerCode, setOfferCode] = useState(""),
     [desktop, setDesktop] = useState(
       () => matchMedia("(min-width: 851px)").matches,
     ),
-    [newCustomer, showNewCustomer] = useState(false),
     [seller, chooseSeller] = useState(s.user.id),
     [discount, disc] = useState(0),
     [inter, interstate] = useState(false),
@@ -137,7 +138,6 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     methodField = useRef<HTMLSelectElement>(null),
     billList = useRef<HTMLDivElement>(null),
     paymentPanel = useRef<HTMLDivElement>(null),
-    [showPayShortcut, setShowPayShortcut] = useState(false),
     ref = useRef(false),
     task = useTask();
   useEffect(() => {
@@ -147,21 +147,16 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     return () => media.removeEventListener("change", update);
   }, []);
   useEffect(() => {
-    if (desktop || !paymentPanel.current) return;
-    const observer = new IntersectionObserver(([entry]) => {
-      setShowPayShortcut(!entry.isIntersecting);
-    });
-    observer.observe(paymentPanel.current);
-    return () => observer.disconnect();
-  }, [desktop]);
-  useEffect(() => {
     if (!receipt || !billList.current) return;
     const success = billList.current.querySelector(".sale-success");
     if (success) success.scrollIntoView({ block: "nearest" });
   }, [receipt]);
 
   function focusPayment() {
-    if (cashField.current) {
+    if (partialRef.current) {
+      partialRef.current.focus();
+      partialRef.current.select();
+    } else if (cashField.current) {
       cashField.current.focus();
       cashField.current.select();
     } else {
@@ -169,8 +164,9 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     }
   }
   useEffect(() => {
-    if (!ready || !desktop || newCustomer || picker) return;
-    nextItem.current?.focus();
+    if (!ready || !desktop || picker) return;
+    if (document.activeElement === document.body && !receipt)
+      nameRef.current?.focus();
     function shortcut(event: KeyboardEvent) {
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
         return;
@@ -187,7 +183,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     }
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
-  }, [ready, desktop, newCustomer, picker]);
+  }, [ready, desktop, picker]);
   function addProduct(product: Row, requested?: number) {
     const remaining = available(product, quantities.get(product.id));
     if (!remaining) {
@@ -221,6 +217,33 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     () => s.products.filter((p) => p.active !== 0 && p.style_active !== 0),
     [s.products],
   );
+  const lookup = useMemo(
+    () => resolveBuyer(s.contacts, buyer),
+    [s.contacts, buyer],
+  );
+  const { customer, isNew, warning } = lookup;
+  const party = customer?.id ?? "";
+  const hasBuyer = !!party || isNew;
+  function restoreBuyer(d: Row) {
+    const contact = s.contacts.find((c) => c.id === d.party);
+    setBuyer(
+      d.buyer ??
+        (d.party
+          ? {
+              id: d.party,
+              name: contact?.name ?? "",
+              phone: contact?.phone ?? "",
+            }
+          : emptyBuyer),
+    );
+    setPartial(d.partial ?? false);
+    setPaidNow(d.paidNow ?? "");
+  }
+  function resetBuyer() {
+    setBuyer(emptyBuyer);
+    setPartial(false);
+    setPaidNow("");
+  }
   useEffect(() => {
     let live = true;
     Promise.all([
@@ -231,7 +254,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
       if (!live) return;
       if (d) {
         setCart(d.cart);
-        pick(d.party);
+        restoreBuyer(d);
         chooseSeller(d.seller ?? s.user.id);
         disc(d.discount);
         interstate(d.inter);
@@ -258,6 +281,9 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
         cashReceived,
         offerCode,
         party,
+        buyer,
+        partial,
+        paidNow,
         seller,
         discount,
         inter,
@@ -273,6 +299,9 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     cashReceived,
     offerCode,
     party,
+    buyer,
+    partial,
+    paidNow,
     seller,
     discount,
     inter,
@@ -336,22 +365,17 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     ...l,
     ...(l.priceOverride !== undefined ? { price: l.priceOverride } : {}),
   }));
-  const customer = s.contacts.find((c) => c.id === party);
+  let amount = 0;
+  let lineAmounts: number[] = [];
   let customerDiscount = 0;
   let prices: ReturnType<typeof quote> = [],
     error = "";
   try {
-    const subtotal = detailed.reduce(
-      (n, l) =>
-        n +
-        proportional(
-          l.price,
-          scaledQuantity(l.qty, l.scale ?? 1),
-          l.scale ?? 1,
-        ) -
-        l.discount,
-      0,
+    lineAmounts = detailed.map((l) =>
+      proportional(l.price, scaledQuantity(l.qty, l.scale ?? 1), l.scale ?? 1),
     );
+    amount = lineAmounts.reduce((n, v) => n + v, 0);
+    const subtotal = amount - detailed.reduce((n, l) => n + l.discount, 0);
     customerDiscount = proportional(
       Math.max(0, subtotal),
       customer?.discount_bps ?? 0,
@@ -370,7 +394,10 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
       inter,
     );
   } catch {
-    error = "Check the quantity and rate.";
+    error =
+      discount > amount
+        ? "Discount cannot exceed the amount."
+        : "Check the quantity and rate.";
   }
   const total = prices.reduce((a, v) => a + v.total, 0);
   const problemLine = detailed.find((l) => !l.id || l.qty > l.stock);
@@ -381,50 +408,42 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
         problemLine.stock +
         " in stock. Reduce the quantity."
       : "This item is unavailable. Remove it from the bill.";
-  const customers = s.contacts.filter(
-    (p) =>
-      p.kind === "customer" &&
-      (p.id === party ||
-        [p.name, p.phone, p.email]
-          .join(" ")
-          .toLowerCase()
-          .includes(customerSearch.toLowerCase())),
-  );
-  const searchPhone = desktop ? phoneIdentity(customerSearch) : null;
-  const phoneMatches = searchPhone
-    ? s.contacts.filter(
-        (c) =>
-          c.kind === "customer" && phoneIdentity(c.phone ?? "") === searchPhone,
-      )
-    : [];
-  const visibleCustomers = phoneMatches.length ? phoneMatches : customers;
+  const partialAllowed = ["cash", "UPI", "card", "bank"].includes(method);
+  const payingPart = partialAllowed && partial;
+  const portion = Math.round(Number(paidNow) * 100);
+  function selectMethod(value: string) {
+    pay(value);
+    if (!["cash", "UPI", "card", "bank"].includes(value)) setPartial(false);
+    setCashReceived("");
+  }
   const inputCash =
     cashReceived === "" ? total : Math.round(Number(cashReceived) * 100);
   const subtotalDiscount = prices.reduce((sum, line) => sum + line.discount, 0);
-  const paid =
-    method === "credit"
+  const paid = payingPart
+    ? portion
+    : method === "credit"
       ? 0
       : method === "mixed"
         ? Object.values(tenders).reduce((a, b) => a + b, 0)
         : method === "split" && second === "credit"
           ? part
           : total;
-  const received = method === "cash" ? inputCash : paid;
-  function lookupCustomer(value: string) {
-    searchCustomer(value);
-    if (!desktop) return;
-    const key = phoneIdentity(value);
-    const matches = key
-      ? s.contacts.filter(
-          (c) => c.kind === "customer" && phoneIdentity(c.phone ?? "") === key,
-        )
-      : [];
-    pick(matches.length === 1 ? matches[0].id : "");
-  }
+  const received = method === "cash" && !payingPart ? inputCash : paid;
   async function checkout() {
+    if (warning) throw Error(warning);
+    if (payingPart && !hasBuyer)
+      throw Error("Enter a customer name for partial payment.");
+    if (
+      payingPart &&
+      (!Number.isSafeInteger(portion) || portion <= 0 || portion >= total)
+    )
+      throw Error(
+        "Enter a partial payment greater than zero and below the total.",
+      );
     if (!cart.length || error)
       throw Error("Add an item and check the quantity and rate");
     if (
+      !payingPart &&
       method === "cash" &&
       (!Number.isSafeInteger(inputCash) || inputCash < total)
     )
@@ -434,7 +453,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     if (
       (method === "credit" ||
         (method === "split" && second === "credit" && total > part)) &&
-      !party
+      !hasBuyer
     )
       throw Error("Choose a customer for credit");
     if (method === "split" && (part <= 0 || part >= total))
@@ -463,7 +482,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
               ]
             : method === "credit" || !total
               ? []
-              : [{ method, amount: total }];
+              : [{ method, amount: payingPart ? portion : total }];
     if (
       !total &&
       s.user.role !== "cashier" &&
@@ -473,7 +492,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     if (
       method === "mixed" &&
       (payments.reduce((n, p) => n + p.amount, walletAmount) > total ||
-        (!party &&
+        (!hasBuyer &&
           payments.reduce((n, p) => n + p.amount, walletAmount) !== total))
     )
       throw Error("Check payment total and customer for unpaid balance");
@@ -482,6 +501,26 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
       throw Error(
         "Use 1–24 letters, digits, hyphens or underscores for the offer code.",
       );
+    let customerId = party;
+    if (isNew) {
+      if (!navigator.onLine)
+        throw Error("Connect to save a new customer. Your bill is still here.");
+      const phone = phoneIdentity(buyer.phone);
+      const saved = await api("master/contact", {
+        kind: "customer",
+        name: buyer.name.trim(),
+        phone: phone ? "+" + phone : "",
+        reusePhone: true,
+      });
+      customerId = saved.id;
+      if (saved.reused) {
+        await reload();
+        throw Error(
+          "That number already belongs to a customer. Review the match before completing the sale.",
+        );
+      }
+      setBuyer({ ...buyer, id: saved.id });
+    }
     const body = {
       offerCode: code || undefined,
       walletAmount,
@@ -491,7 +530,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
       expectedActor: s.user.id,
       expectedTotal: total,
       branch: s.branch,
-      party: party || null,
+      party: customerId || null,
       seller,
       interstate: inter,
       discount,
@@ -502,94 +541,37 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     setQ(await queueUpdate(key + "/queue", (q) => [...q, { body }], true));
     setCart([]);
     disc(0);
-    pick("");
+    resetBuyer();
     split(0);
     setTenders({});
     setCashReceived("");
     setOfferCode("");
-    searchCustomer("");
+
     setReceipt(null);
     pay("cash");
     interstate(false);
 
     tell("");
-    if (desktop) nextItem.current?.focus();
+
     await sync();
   }
-  const customerControls = (
-    <div className="customer-fields">
-      <label>
-        <Search aria-hidden="true" />
-        {desktop ? "Customer phone lookup" : "Search customers"}
-        <input
-          value={customerSearch}
-          disabled={!ready}
-          onChange={(e) => lookupCustomer(e.target.value)}
-          placeholder={
-            desktop ? "Phone number or customer name" : "Name, phone or email"
-          }
-        />
-      </label>
-      <label>
-        <UserRound aria-hidden="true" /> Customer
-        <select
-          value={party}
-          disabled={!ready}
-          onChange={(e) => {
-            pick(e.target.value);
-            searchCustomer("");
-          }}
-        >
-          <option value="">Walk-in customer</option>
-          {visibleCustomers.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-              {p.phone ? " · " + p.phone : ""}
-            </option>
-          ))}
-        </select>
-      </label>
-      <button
-        type="button"
-        disabled={!ready}
-        onClick={() => showNewCustomer(true)}
-      >
-        <UserPlus /> New customer
-      </button>
-      {desktop && phoneMatches.length > 1 && (
-        <p role="status">
-          More than one customer has this number. Choose the correct customer.
-        </p>
-      )}
-
-      <label>
-        <ContactRound aria-hidden="true" /> Salesperson
-        <select value={seller} onChange={(e) => chooseSeller(e.target.value)}>
-          {(s.salespeople ?? [{ id: s.user.id, name: s.user.name }]).map(
-            (p) => (
-              <option value={p.id} key={p.id}>
-                {p.name}
-              </option>
-            ),
-          )}
-        </select>
-      </label>
-    </div>
-  );
   return (
     <>
       <div className="pos">
         <div className="customer-panel">
-          {desktop ? (
-            <Panel title="Customer and salesperson">{customerControls}</Panel>
-          ) : (
-            <details className="panel">
-              <summary>
-                {customer?.name || "Walk-in customer"} · Salesperson
-              </summary>
-              {customerControls}
-            </details>
-          )}
+          <Panel title="Customer and salesperson">
+            <CustomerFields
+              buyer={buyer}
+              nameRef={nameRef}
+              change={setBuyer}
+              lookup={lookup}
+              people={s.salespeople ?? [s.user]}
+              seller={seller}
+              chooseSeller={chooseSeller}
+              ready={ready && !task.busy}
+              focusProducts={() => nextItem.current?.focus()}
+            />
+          </Panel>
         </div>
         <div className="items-panel">
           <Panel title="Current bill">
@@ -611,18 +593,21 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                 <Plus />
                 Add item <kbd>F3</kbd>
               </button>
-              <button className="payment-shortcut" onClick={focusPayment}>
-                Payment <kbd>F4</kbd>
-              </button>
-              {["owner", "manager"].includes(s.user.role) && (
-                <button
-                  disabled={!ready}
-                  className="new-product"
-                  onClick={() => setPicker("create")}
-                >
-                  <PackagePlus />
-                  New product
+              {desktop ? (
+                <button className="payment-shortcut" onClick={focusPayment}>
+                  Payment <kbd>F4</kbd>
                 </button>
+              ) : (
+                !!cart.length && (
+                  <button
+                    className="jump-payment"
+                    onClick={() =>
+                      paymentPanel.current?.scrollIntoView({ block: "end" })
+                    }
+                  >
+                    Payment · {money(total)} <ChevronRight />
+                  </button>
+                )
               )}
             </div>
             <div className="actions hold-actions">
@@ -640,6 +625,9 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                           name,
                           cart,
                           party,
+                          buyer,
+                          partial,
+                          paidNow,
                           discount,
                           method,
                           part,
@@ -655,13 +643,13 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
 
                     interstate(false);
                     setCart([]);
-                    pick("");
+                    resetBuyer();
                     disc(0);
                     split(0);
                     setTenders({});
                     setCashReceived("");
                     setOfferCode("");
-                    searchCustomer("");
+
                     pay("cash");
                   })
                 }
@@ -675,7 +663,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                   onClick={() =>
                     task.run(async () => {
                       setCart(h.cart);
-                      pick(h.party);
+                      restoreBuyer(h);
                       disc(h.discount);
                       pay(h.method);
                       split(h.part);
@@ -705,7 +693,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                     className="primary"
                     onClick={() => {
                       setReceipt(null);
-                      requestAnimationFrame(() => nextItem.current?.focus());
+                      requestAnimationFrame(() => nameRef.current?.focus());
                     }}
                   >
                     Next bill <ChevronRight />
@@ -716,9 +704,8 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                 <BillTable
                   variants={variants}
                   lines={detailed}
-                  totals={prices.map((p) => p.total)}
+                  totals={lineAmounts}
                   quantities={quantities}
-                  canPrice={s.user.role !== "cashier"}
                   ready={ready}
                   next={nextItem}
                   add={addProduct}
@@ -764,7 +751,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                           if (cart.length)
                             throw Error("Clear the current cart first");
                           setCart(i.body.lines);
-                          pick(i.body.party ?? "");
+                          restoreBuyer(i.body);
                           disc(i.body.discount);
                           interstate(i.body.interstate);
                           setOfferCode(i.body.offerCode ?? "");
@@ -794,7 +781,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
             </div>
           </Panel>
           <div className="bill-extras">
-            {(discount > 0 || cart.some((l) => l.discount > 0)) && (
+            {cart.some((l) => l.discount > 0) && (
               <button
                 onClick={() => {
                   disc(0);
@@ -827,70 +814,119 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
             )}
           </div>
         </div>
-        {!desktop && showPayShortcut && !!cart.length && (
-          <button
-            className="jump-payment"
-            onClick={() =>
-              paymentPanel.current?.scrollIntoView({ block: "end" })
-            }
-          >
-            Payment · {money(total)} <ChevronRight />
-          </button>
-        )}
         <div className="payment-panel" ref={paymentPanel}>
           <Panel title="Payment summary">
             <div className="payment-body">
-              <div className="pay-options">
-                {["cash", "UPI", "card"].map((value, i) => {
-                  const Icon = [Banknote, QrCode, CreditCard][i];
-                  return (
-                    <button
-                      key={value}
-                      aria-pressed={method === value}
-                      onClick={() => pay(value)}
-                    >
-                      <Icon />
-                      {value === "UPI"
-                        ? value
-                        : value === "cash"
-                          ? "Cash"
-                          : "Card"}
-                    </button>
-                  );
-                })}
-              </div>
-              <label className="pay-select">
-                <span>Payment method</span>
-                <select
-                  className={
-                    ["cash", "UPI", "card"].includes(method)
-                      ? "quick-method"
-                      : ""
-                  }
-                  aria-label="Payment method"
-                  ref={methodField}
-                  value={method}
-                  onChange={(e) => pay(e.target.value)}
-                >
-                  {[
-                    "cash",
-                    "UPI",
-                    "card",
-                    "bank",
-                    "credit",
-                    "store credit",
-                    "split",
-                    "mixed",
-                  ].map((x) => (
-                    <option value={x} key={x}>
-                      {x === "store credit" ? "Store credit" : x}
-                    </option>
-                  ))}
-                </select>
-                {["cash", "UPI", "card"].includes(method) && (
-                  <b aria-hidden="true">More</b>
+              <div className="bill-entry">
+                <div className="gross-amount">
+                  Amount <strong>{money(amount)}</strong>
+                </div>
+                <label>
+                  Discount ₹
+                  <input
+                    aria-label="Discount ₹"
+                    type="number"
+                    min="0"
+                    step=".01"
+                    placeholder="0.00"
+                    value={discount ? discount / 100 : ""}
+                    onChange={(e) =>
+                      disc(Math.max(0, Math.round(+e.target.value * 100)))
+                    }
+                  />
+                </label>
+                <label className="part-toggle">
+                  <input
+                    type="checkbox"
+                    checked={payingPart}
+                    onChange={(e) => {
+                      if (!partialAllowed) selectMethod("cash");
+                      setPartial(e.target.checked);
+                      setPaidNow("");
+                      setCashReceived("");
+                      if (e.target.checked)
+                        requestAnimationFrame(() =>
+                          partialRef.current?.focus(),
+                        );
+                    }}
+                  />{" "}
+                  Partial payment
+                </label>
+                {payingPart && (
+                  <label>
+                    Paid now ₹
+                    <input
+                      type="number"
+                      min=".01"
+                      step=".01"
+                      placeholder="0.00"
+                      ref={partialRef}
+                      value={paidNow}
+                      onChange={(e) => setPaidNow(e.target.value)}
+                    />
+                  </label>
                 )}
-              </label>
+              </div>
+              <div className="payment-medium">
+                <span>Payment medium</span>
+                <div className="pay-options">
+                  {["cash", "UPI", "card"].map((value, i) => {
+                    const Icon = [Banknote, QrCode, CreditCard][i];
+                    return (
+                      <button
+                        key={value}
+                        aria-pressed={method === value}
+                        onClick={() => selectMethod(value)}
+                      >
+                        <Icon />
+                        {value === "UPI"
+                          ? value
+                          : value === "cash"
+                            ? "Cash"
+                            : "Card"}
+                      </button>
+                    );
+                  })}
+                </div>
+                <label className="pay-select">
+                  <span>Payment method</span>
+                  <select
+                    className={
+                      ["cash", "UPI", "card"].includes(method)
+                        ? "quick-method"
+                        : ""
+                    }
+                    aria-label="Payment method"
+                    ref={methodField}
+                    value={method}
+                    onChange={(e) => selectMethod(e.target.value)}
+                  >
+                    {[
+                      "cash",
+                      "UPI",
+                      "card",
+                      "bank",
+                      "credit",
+                      "store credit",
+                      "split",
+                      "mixed",
+                    ]
+                      .filter(
+                        (x) =>
+                          !payingPart ||
+                          ["cash", "UPI", "card", "bank"].includes(x),
+                      )
+                      .map((x) => (
+                        <option value={x} key={x}>
+                          {x === "store credit" ? "Store credit" : x}
+                        </option>
+                      ))}
+                  </select>
+                  {["cash", "UPI", "card"].includes(method) && (
+                    <b aria-hidden="true">More</b>
+                  )}
+                </label>
+              </div>
               {method === "mixed" && (
                 <>
                   {["cash", "UPI", "card", "bank", "wallet"].map((m) => (
@@ -945,7 +981,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                 </>
               )}
               <div className="bill-summary">
-                {subtotalDiscount > 0 && (
+                {subtotalDiscount > discount && (
                   <p>
                     Discount applied <strong>{money(subtotalDiscount)}</strong>
                   </p>
@@ -964,7 +1000,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                     </strong>
                   </p>
                 )}
-                {method === "cash" && (
+                {!payingPart && method === "cash" && (
                   <label>
                     Cash received ₹
                     <input
@@ -978,11 +1014,14 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                     />
                   </label>
                 )}
-                {method === "cash" && cashReceived !== "" && (
+                {!payingPart && method === "cash" && cashReceived !== "" && (
                   <p>
                     Change due{" "}
                     <strong>{money(Math.max(0, received - total))}</strong>
                   </p>
+                )}
+                {payingPart && portion >= total && total > 0 && (
+                  <p role="alert">Paid now must be less than the total.</p>
                 )}
                 {received < total && (
                   <p>
@@ -1022,78 +1061,15 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
         picker && (
           <ItemDialog
             grid={(filter) => setPicker({ grid: filter })}
-            s={s}
             variants={variants}
             quantities={quantities}
-            create={picker === "create"}
             add={(v) => {
               setPicker(null);
               addProduct(v);
             }}
             close={() => setPicker(null)}
-            reload={reload}
           />
         )
-      )}
-      {newCustomer && (
-        <div className="modal-backdrop" role="presentation">
-          <Panel title="New customer">
-            <Form
-              fields={[
-                field("name", "Name"),
-                {
-                  ...field("phone", "Phone with country code", true),
-                  value: desktop && searchPhone ? "+" + searchPhone : "",
-                },
-                ...(desktop
-                  ? [
-                      {
-                        name: "consent",
-                        title: "Customer agreed to WhatsApp messages",
-                        type: "checkbox",
-                      },
-                    ]
-                  : []),
-                {
-                  name: "email",
-                  title: "Email",
-                  type: "email",
-                  optional: true,
-                },
-              ]}
-              action="Save customer"
-              submit={async (d) => {
-                const typedPhone =
-                  typeof d.phone === "string" ? d.phone.trim() : "";
-                const identity = desktop ? phoneIdentity(typedPhone) : null;
-                if (desktop && typedPhone && !identity)
-                  throw Error("Enter a valid phone number, or leave it blank.");
-                const saved = await api("master/contact", {
-                  ...d,
-                  ...(desktop
-                    ? {
-                        phone: identity ? "+" + identity : "",
-                        reusePhone: true,
-                      }
-                    : {}),
-                  kind: "customer",
-                });
-                await reload();
-                pick(saved.id);
-                searchCustomer("");
-                showNewCustomer(false);
-              }}
-            >
-              {desktop && (
-                <small>
-                  Leave the phone blank if they prefer not to share it. WhatsApp
-                  permission is optional.
-                </small>
-              )}
-            </Form>
-            <button onClick={() => showNewCustomer(false)}>Cancel</button>
-          </Panel>
-        </div>
       )}
     </>
   );

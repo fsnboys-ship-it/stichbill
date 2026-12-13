@@ -333,11 +333,8 @@ test("customer Measurements, POS and Same as last time use the normal browser fl
     await expect(
       page.getByRole("heading", { name: "Current bill" }),
     ).toBeVisible();
-    const customerPicker = page.getByRole("combobox", {
-      name: "Customer",
-      exact: true,
-    });
-    await customerPicker.selectOption(customer);
+    const customerPicker = page.getByLabel("Customer name");
+    await customerPicker.fill("Sizing buyer");
     const panel = page.getByRole("region", { name: "Customer measurements" });
     await expect(panel).toContainText("Chest: 93.5 cm");
 
@@ -367,10 +364,10 @@ test("customer Measurements, POS and Same as last time use the normal browser fl
       /Fitted in person|93\.5/,
     );
 
-    await customerPicker.selectOption(another);
+    await customerPicker.fill("Other sizing buyer");
     await expect(panel).toContainText("No measurements");
     await expect(panel).not.toContainText("93.5");
-    await customerPicker.selectOption("");
+    await customerPicker.clear();
     await expect(panel).toHaveCount(0);
 
     await page.getByRole("button", { name: "Customers", exact: true }).click();
