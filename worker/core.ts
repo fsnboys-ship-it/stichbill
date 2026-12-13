@@ -3,7 +3,6 @@ import { z } from "zod";
 export interface Env {
   DB: D1Database;
   ASSETS: Fetcher;
-  ADMIN_KEY?: string;
   META_TOKEN?: string;
   META_PHONE?: string;
   META_SECRET?: string;

@@ -55,7 +55,7 @@ Delivery state and attempts appear in **WhatsApp**. A signed STOP or UNSUBSCRIBE
 
 ## Platform operator
 
-The separate /admin screen requires the ADMIN_KEY Worker secret. For local administration, choose your own long random key and put it in an untracked .dev.vars file as ADMIN_KEY. Restart Wrangler. Enter the key in the admin page to see tenant usage and change plan, access expiry or suspension. Trials last 14 days. Limits apply in D1 transactions. Expired and suspended tenants can read existing records, while business writes are blocked.
+Use https://admin.stichbill.com for Super Admin sign-in. Only a designated active owner can sign in, using their existing credentials. Shop cookies cannot authorize administration. Trials last 14 days. Limits apply in D1 transactions. Expired and suspended tenants can read existing records, while business writes are blocked.
 
 ## Local testing
 
@@ -100,8 +100,13 @@ The shop's primary logo and display name are public on its sign-in page.
 Session cookies are host-only. Sign in again on a new hostname and sync pending
 sales on the original address before switching browsers or links.
 
-Visit `/admin` on the Worker or the admin subdomain. The platform key is
-separate from retail accounts. Without ADMIN_KEY no one can unlock the panel.
+The admin portal uses a separate one-hour, host-only session. Local development
+uses /admin. Sessions are revoked on logout or a change of credentials.
+To provision one verified active owner, a trusted database operator inserts
+slot 1, their existing user_id and matching email into platform_admin. Never
+grant by a self-declared shop name or an unverified email alone. Deleting
+the grant revokes access. No account is promoted during registration.
+
 New client reserves an address and creates a single-use private link for the
 owner, valid for a day. Reissuing it invalidates the old link. The trial starts
 when the owner finishes setup. Public registration uses a generated suffix

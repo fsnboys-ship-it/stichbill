@@ -76,10 +76,15 @@ test("local image isolation, subscription limits, opt-out, signed webhooks and p
         }),
         env,
       );
+    const logins = [];
     const reg = async () => {
-      const r = await api("register", {
+      const credentials = {
         email: crypto.randomUUID() + "@example.test",
         password: crypto.randomUUID(),
+      };
+      logins.push(credentials);
+      const r = await api("register", {
+        ...credentials,
         name: "Fixture",
         shop: "Fixture",
         branch: "Main",
@@ -301,16 +306,22 @@ test("local image isolation, subscription limits, opt-out, signed webhooks and p
       ),
     );
     assert.equal((await api("file/" + file.id, null, other)).status, 404);
-    assert.equal((await api("admin", null, owner)).status, 403);
-    assert.equal(
-      (
-        await api("admin", null, "", {
-          Authorization: "Bearer " + env.ADMIN_KEY,
-        })
-      ).status,
-      200,
-    );
-    const admin = { Authorization: "Bearer " + env.ADMIN_KEY };
+    const local = { Origin: "http://localhost", "Content-Type": "application/json" };
+    const signin = data => api("admin/login", data, "", local);
+    assert.equal((await api("admin", null, owner)).status, 401);
+    assert.equal((await api("admin", null, "", {Authorization:"Bearer " + env.ADMIN_KEY})).status,401);
+    assert.equal((await signin(logins[0])).status, 401);
+    await db.prepare("INSERT INTO platform_admin(slot,user_id,email) VALUES(1,?,?)")
+      .bind(s.user.id,logins[0].email).run();
+    assert.equal((await signin(logins[1])).status, 401);
+    assert.equal((await signin({...logins[0],password:crypto.randomUUID()})).status, 401);
+    const authorized = await signin(logins[0]);
+    assert.equal(authorized.status, 200);
+    const cookie = authorized.headers.get("set-cookie");
+    assert.match(cookie,/__Host-stitch-admin=.*Secure; HttpOnly; SameSite=Strict; Path=\/; Max-Age=3600/);
+    const admin = {...local,cookie:cookie.split(";")[0]};
+    assert.equal((await api("admin/session",null,"",admin)).status,200);
+    assert.equal((await api("admin",{},admin.cookie)).status,403);
     const portal = async (host, path, body, headers = {}) =>
       worker.fetch(
         new Request("https://" + host + ".stichbill.com" + path, {
@@ -320,6 +331,11 @@ test("local image isolation, subscription limits, opt-out, signed webhooks and p
         }),
         env,
       );
+    const adminHost = {...local,Origin:"https://admin.stichbill.com"};
+    assert.equal((await portal("admin","/api/admin/login",logins[0],local)).status,403);
+    assert.equal((await portal("admin","/api/admin/login",logins[0],adminHost)).status,200);
+    const page = await portal("admin","/api/admin/portal");
+    assert.match(await page.text(),/Super Admin/);
     const sites = await (await api("admin", null, "", admin)).json();
     const home = sites.find((c) => c.id === s.user.t).slug;
     assert.equal(
@@ -587,7 +603,7 @@ test("local image isolation, subscription limits, opt-out, signed webhooks and p
             expires: 2147483647,
           },
           "",
-          { Authorization: "Bearer " + env.ADMIN_KEY },
+          admin,
         )
       ).status,
       200,
@@ -597,6 +613,13 @@ test("local image isolation, subscription limits, opt-out, signed webhooks and p
         .status,
       403,
     );
+    assert.equal((await api("admin/logout",{},"",admin)).status,200);
+    assert.equal((await api("admin",null,"",admin)).status,401);
+    const again = await signin(logins[0]);
+    assert.equal(again.status,200);
+    const fresh = again.headers.get("set-cookie").split(";")[0];
+    await db.prepare("DELETE FROM platform_admin").run();
+    assert.equal((await api("admin",null,fresh)).status,401);
   } finally {
     await proxy?.dispose();
     await rm(tmp, { recursive: true, force: true });

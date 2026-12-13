@@ -1,4 +1,5 @@
-import {siteFor,logo,adminSites} from "./sites";
+import { platform } from "./admin";
+import {siteFor,logo} from "./sites";
 import {
   listGarmentOrders,
   listMeasurements,
@@ -58,7 +59,11 @@ async function handle(r: Request, e: Env) {
   if(match){path="/api/"+match[2];url.pathname=path}
   const slug=custom?host.slice(0,-suffix.length):match?.[1]
   const site=slug?await siteFor(e,slug):undefined
-  if(admin&&path!=="/api/admin")fail("Administrator portal only",404)
+  if (path === "/api/admin" || path.startsWith("/api/admin/")) {
+    if (match || custom) fail("Use the administrator portal", 403);
+    return platform(r, e, url);
+  }
+  if (admin) fail("Administrator portal only", 404);
   if(path==="/api/site"&&m==="GET")return json(site?{slug:site.slug,name:site.name,logo:!!site.logo,pending:!site.t}:null)
   if(site&&path==="/api/site-logo"&&m==="GET")return logo(e,site)
   if (path === "/api/meta"&&!site) return webhook(e, r);
@@ -83,11 +88,6 @@ async function handle(r: Request, e: Env) {
     r.headers.get("Origin") !== url.origin
   )
     fail("Invalid origin", 403);
-  if (path === "/api/admin") {
-    if (site || !e.ADMIN_KEY || r.headers.get("Authorization") !== "Bearer " + e.ADMIN_KEY)
-      fail("Administrator credentials required", 403);
-    return adminSites(r,e)
-  }
   if (m === "POST" && ["/api/register", "/api/login"].includes(path))
     return login(r, e, path.endsWith("register"),site);
   const { u, key } = await session(r, e);

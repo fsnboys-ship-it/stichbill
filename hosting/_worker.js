@@ -24,6 +24,12 @@ export default {
       url.protocol = "https:";
       return Response.redirect(url.href, 308);
     }
+    if (url.hostname === "admin.stichbill.com" && request.method === "GET" &&
+        !url.pathname.startsWith("/api/") && url.pathname !== "/stitchbill-logo.png" &&
+        url.pathname !== "/sw.js") {
+      url.pathname = "/api/admin/portal";
+      return env.RETAIL.fetch(new Request(url, request));
+    }
     return env.RETAIL.fetch(request);
   },
 };
