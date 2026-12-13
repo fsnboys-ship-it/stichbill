@@ -1,3 +1,4 @@
+import { wordInput } from "./word-input";
 import {apiRoot} from "./lib";
 import { useEffect, useState } from "react";
 import { api, useTask } from "./lib";
@@ -335,7 +336,7 @@ export function GreetingCardCampaign({
             maxLength={140}
             disabled={task.busy}
             value={name}
-            onChange={(e) => change(() => setName(e.target.value))}
+            {...wordInput((value) => change(() => setName(value)))}
           />
         </label>
         <label>

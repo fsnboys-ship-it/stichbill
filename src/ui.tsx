@@ -1,3 +1,4 @@
+import { wordInput } from "./word-input";
 import { useState, type ReactNode } from "react";
 import { money, type Row, useTask } from "./lib";
 export function Table({
@@ -36,6 +37,20 @@ export function Table({
     </div>
   );
 }
+const wordFields = new Set([
+  "name",
+  "business",
+  "shop",
+  "branch",
+  "branchName",
+  "brand",
+  "category",
+  "colour",
+  "groupname",
+  "state",
+  "custom",
+]);
+
 export type Field = {
   name: string;
   title: string;
@@ -100,6 +115,9 @@ export function Form({
           ) : (
             <input
               name={x.name}
+              {...(wordFields.has(x.name) && (!x.type || x.type === "text")
+                ? wordInput()
+                : { autoCapitalize: "none" })}
               list={x.list}
               type={x.type ?? "text"}
               defaultValue={x.type === "checkbox" ? undefined : x.value}

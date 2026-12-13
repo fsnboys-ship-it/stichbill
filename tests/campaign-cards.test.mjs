@@ -510,7 +510,7 @@ test("browser preview queues exactly the generated PNG and checkout displays the
       Array.from(new Uint8Array(await (await fetch(el.src)).arrayBuffer())),
     );
     await page.getByRole("button", { name: "Queue card" }).click();
-    await expect(page.getByRole("row", { name: /Diwali card/ })).toContainText(
+    await expect(page.getByRole("row", { name: /Diwali Card/ })).toContainText(
       "LIGHT",
     );
     const href = await page
@@ -533,7 +533,7 @@ test("browser preview queues exactly the generated PNG and checkout displays the
     await expect(page.getByText(/^Invoice SB-/)).toBeVisible();
     await page.getByRole("button", { name: "Reports", exact: true }).click();
     await expect(
-      page.getByRole("row", { name: /Diwali card LIGHT 1/ }),
+      page.getByRole("row", { name: /Diwali Card LIGHT 1/ }),
     ).toBeVisible();
   } finally {
     await browser.close();

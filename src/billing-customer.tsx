@@ -1,3 +1,4 @@
+import { wordInput } from "./word-input";
 import { useState, type RefObject } from "react";
 import { UserRound, Phone, ContactRound } from "lucide-react";
 import type { Row } from "./lib";
@@ -107,14 +108,14 @@ export function CustomerFields({
           placeholder="Type a name or leave blank for walk-in"
           disabled={!ready}
           onFocus={() => show(true)}
-          onChange={(e) => {
+          {...wordInput((name) => {
             change({
-              name: e.target.value,
+              name,
               phone: buyer.id ? "" : buyer.phone,
             });
             highlight(-1);
             show(true);
-          }}
+          })}
           onKeyDown={(e) => {
             if (e.key === "Escape") show(false);
             if (options.length && ["ArrowDown", "ArrowUp"].includes(e.key)) {

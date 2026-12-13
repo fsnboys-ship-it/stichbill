@@ -34,7 +34,12 @@ test("browser onboarding, offline queue, reconnect, PDF, thermal print and manua
     await expect(page.getByRole("heading", { name: "Billing" })).toBeVisible();
     await expect(page.getByRole("img", { name: "StitchBill" })).toBeVisible();
     await expect(page.getByLabel("Customer name")).toBeFocused();
-    await page.getByLabel("Customer name").fill("Lena Customer");
+    const customerName = page.getByLabel("Customer name");
+    await customerName.fill("lena mcDonald-JP");
+    await expect(customerName).toHaveValue("Lena McDonald-JP");
+    await customerName.press("Home");
+    await customerName.pressSequentially("ms ");
+    await expect(customerName).toHaveValue("Ms Lena McDonald-JP");
     await expect(page.locator(".buyer-note")).toContainText("New customer");
     await page.getByLabel("Customer name").clear();
     await page.getByRole("button", { name: "Expenses", exact: true }).click();
@@ -300,7 +305,10 @@ test("shop operator creates a metre product, receives stock, bills a length and 
     await page.goto(base);
     await click("Inventory");
     await click("Products");
-    await fill("Product name", "Test fabric");
+    await fill("Product name", "test fabric");
+    await expect(page.getByLabel("Product name", { exact: true })).toHaveValue(
+      "Test Fabric",
+    );
     await fill("Category", "Fabric");
     await page.getByLabel("Product photo", { exact: true }).setInputFiles({
       name: "test.png",
@@ -313,6 +321,10 @@ test("shop operator creates a metre product, receives stock, bills a length and 
     await fill("Description", "Cotton roll");
     await fill("Stock unit (piece, metre, kg, set or custom)", "metre");
     await page.getByLabel("Quantity precision").selectOption("100");
+    await fill("SKU", "ab-Mc04");
+    await expect(page.getByLabel("SKU", { exact: true })).toHaveValue(
+      "ab-Mc04",
+    );
     await fill("SKU", "ROLL");
     await fill("Sizes (comma separated)", "Roll");
     await fill("Colours (comma separated)", "White");
@@ -826,6 +838,7 @@ test("desktop billing reuses a phone match, holds safely, then reopens a stocked
       false,
     );
     await name.fill("test returning");
+    await expect(name).toHaveValue("Test Returning");
     await expect(mobile).toHaveValue("9876543210");
     await name.fill("Test Ret");
     await page.getByRole("option", { name: /Test Returning/ }).click();
@@ -1057,7 +1070,7 @@ test("textile billing limits item entry to inventory and saves a discounted part
     await expect(
       page.getByText(/Enter a customer name for partial/),
     ).toBeVisible();
-    await page.getByLabel("Customer name").fill("New Buyer");
+    await page.getByLabel("Customer name").pressSequentially("new buyer");
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.getByLabel("Customer name")).toHaveValue("New Buyer");
     await click("Complete sale");
