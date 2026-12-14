@@ -1,0 +1,41 @@
+name: Check invoice sharing
+on:
+  push:
+    branches: [check/whatsapp-invoice-aa558f0]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium --only-shell
+      - run: npm test
+      - name: Prepare public web assets for Cloudflare
+        run: |
+          npm install --prefix /tmp/hasher --ignore-scripts --no-audit --no-fund hash-wasm@4.12.0
+          node --input-type=commonjs <<'JS'
+          const fs = require("fs"), path = require("path"), z = require("zlib"), crypto = require("crypto");
+          (async()=>{
+            const h = await require("/tmp/hasher/node_modules/hash-wasm").createBLAKE3();
+            for (const file of fs.readdirSync("dist",{recursive:true})) {
+              if(!fs.statSync("dist/"+file).isFile())continue;
+              const data = fs.readFileSync("dist/"+file);
+              const hash = h.init().update(data.toString("base64")).update(path.extname(file).slice(1)).digest("hex").slice(0,32);
+              const sha = crypto.createHash("sha256").update(data).digest("hex");
+              console.log("SBMANIFEST",file,hash,data.length,sha);
+              if (/^(index\.html|sw\.js|assets\/index-[\w-]+\.js)$/.test(file)) {
+                for (const part of z.gzipSync(data).toString("base64").match(/.{1,2000}/g)) console.log("SBWEB",file,part);
+              }
+            }
+          })()
+          JS
