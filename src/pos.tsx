@@ -3,7 +3,6 @@ import {
   Ticket,
   ArrowRight,
   Pause,
-  Plus,
   Banknote,
   CreditCard,
   QrCode,
@@ -137,7 +136,6 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     cashField = useRef<HTMLInputElement>(null),
     methodField = useRef<HTMLSelectElement>(null),
     billList = useRef<HTMLDivElement>(null),
-    paymentPanel = useRef<HTMLDivElement>(null),
     ref = useRef(false),
     task = useTask();
   useEffect(() => {
@@ -575,41 +573,6 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
         </div>
         <div className="items-panel">
           <Panel title="Current bill">
-            <div className="bill-tools">
-              <button
-                className="select-shortcut"
-                disabled={!ready}
-                onClick={() => nextItem.current?.focus()}
-              >
-                Select item <kbd>F2</kbd>
-              </button>
-              <button
-                disabled={!ready}
-                onClick={() => setPicker("browse")}
-                className="pick-item"
-                aria-label="Add item"
-                aria-keyshortcuts="F3"
-              >
-                <Plus />
-                Add item <kbd>F3</kbd>
-              </button>
-              {desktop ? (
-                <button className="payment-shortcut" onClick={focusPayment}>
-                  Payment <kbd>F4</kbd>
-                </button>
-              ) : (
-                !!cart.length && (
-                  <button
-                    className="jump-payment"
-                    onClick={() =>
-                      paymentPanel.current?.scrollIntoView({ block: "end" })
-                    }
-                  >
-                    Payment · {money(total)} <ChevronRight />
-                  </button>
-                )
-              )}
-            </div>
             <div className="actions hold-actions">
               <button
                 disabled={!cart.length}
@@ -814,7 +777,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
             )}
           </div>
         </div>
-        <div className="payment-panel" ref={paymentPanel}>
+        <div className="payment-panel">
           <Panel title="Payment summary">
             <div className="payment-body">
               <div className="bill-entry">

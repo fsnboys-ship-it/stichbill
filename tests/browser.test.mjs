@@ -992,8 +992,11 @@ test("textile billing limits item entry to inventory and saves a discounted part
     await click("Expand menu");
     await expect(page.locator(".layout")).not.toHaveClass(/compact/);
     await expect(
-      page.getByRole("button", { name: "Add item", exact: true }),
-    ).toBeEnabled();
+      page.locator(".items-panel").getByRole("button", {
+        name: /^(Select item|Add item|Payment)\b/,
+      }),
+    ).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Hold bill" })).toBeVisible();
     const sizeDialog = page.getByRole("dialog", { name: "Size grid" });
     await click("Size grid");
     await sizeDialog.getByLabel("Find a style").fill("blue cot");
@@ -1054,7 +1057,7 @@ test("textile billing limits item entry to inventory and saves a discounted part
     await expect(
       page.getByLabel("Quantity TEE-M", { exact: true }),
     ).toHaveValue("2");
-    await click("Add item");
+    await page.keyboard.press("F3");
     await expect(dlg.getByRole("button", { name: /TEE-M/ })).toBeDisabled();
     await expect(dlg.getByText("New product")).toHaveCount(0);
     await page.keyboard.press("Escape");
