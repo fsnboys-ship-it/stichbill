@@ -1,11 +1,10 @@
 name: Check invoice sharing
-on:
-  push:
-    branches: [check/whatsapp-invoice-aa558f0]
+on: [push]
 permissions:
   contents: read
 jobs:
   test:
+    if: github.ref == 'refs/heads/check/whatsapp-invoice-aa558f0'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -18,6 +17,7 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
+      - run: npm run build
       - run: npx playwright install --with-deps chromium --only-shell
       - run: npm test
       - name: Prepare public web assets for Cloudflare
