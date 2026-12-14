@@ -298,7 +298,7 @@ async function handle(r: Request, e: Env) {
     m === "POST"
   )
     return json(
-      await validatePurchaseDraft(e, u, z.uuid().parse(path.split("/")[3])),
+      await validatePurchaseDraft(e, u, z.uuid().parse(path.split("/")[3]), await r.json()),
     );
   if (path === "/api/spending-page" && m === "GET")
     return json(await spendingPage(e, u, url));

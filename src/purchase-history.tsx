@@ -79,6 +79,16 @@ export function PurchaseHistory({ s }: { s: State }) {
           <p>
             {businessDay(detail.created)} · {money(detail.total)}
           </p>
+          {detail.kind === "receive" && (
+            <>
+              <p>
+                GST {money(detail.cgst + detail.sgst + detail.igst)} · Paid at
+                receipt {money(detail.total - detail.credit)}{" "}
+                {detail.payments.map((p: Row) => p.method).join(", ")} · Balance
+                at receipt {money(detail.credit)}
+              </p>
+            </>
+          )}
           <Table
             headers={[
               "Product",

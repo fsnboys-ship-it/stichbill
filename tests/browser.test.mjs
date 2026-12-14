@@ -337,15 +337,15 @@ test("shop operator creates a metre product, receives stock, bills a length and 
     await expect(
       page.getByRole("heading", { name: "New purchase", exact: true }),
     ).toBeVisible();
-    await page
-      .getByLabel("Supplier", { exact: true })
-      .selectOption({ label: "Sample mill" });
+    await page.getByLabel("Supplier name").fill("sample");
+    await page.getByRole("option", { name: "Sample mill" }).click();
     await page.getByLabel("Product and size").fill("ROLL");
     await page.getByLabel("Product and size").press("Enter");
     await fill("Quantity ROLL", 2.75);
     await fill("Unit cost ROLL", 20);
     await fill("Supplier invoice reference", "F-001");
     await click("Save draft");
+    await click("OK, save draft");
     await expect(page.getByText(/Draft saved/)).toBeVisible();
     assert.equal((await state()).products[0].stock, 0);
     await click("Close draft");
@@ -353,7 +353,7 @@ test("shop operator creates a metre product, receives stock, bills a length and 
     await click("Open");
     await expect(page.getByLabel("Quantity ROLL")).toHaveValue("2.75");
     await click("Receive stock");
-    await click("Confirm receipt");
+    await click("OK, confirm receipt");
     await expect.poll(async () => (await state()).products[0].stock).toBe(2.75);
     await click("Billing");
     await page.getByLabel("Select item", { exact: true }).fill("Test fabric");
@@ -1304,12 +1304,13 @@ test("receive a purchase directly, with a new supplier, without posting on cance
       page.getByRole("button", { name, exact: true }).click();
     await page.goto(base);
     await click("Purchase entry / return");
-    await click("New supplier");
-    await page.getByLabel("Supplier name").fill("sunrise textiles");
-    await click("Save supplier");
-    await expect(
-      page.getByLabel("Supplier", { exact: true }).locator("option:checked"),
-    ).toHaveText("Sunrise Textiles");
+    const supplier = page.getByLabel("Supplier name");
+    await expect(supplier).toHaveValue("");
+    await supplier.fill("sunrise textiles");
+    await expect(supplier).toHaveValue("Sunrise Textiles");
+    await page.getByLabel("Address", { exact: true }).fill("market road");
+    await page.getByLabel("Email", { exact: true }).fill("office@example.test");
+    await page.getByLabel("GSTIN (optional)").fill("32ABCDE1234A1Z5");
     await page.getByLabel("Product and size").fill("SHIRT-M");
     await page.getByLabel("Product and size").press("Enter");
     const qty = page.getByLabel("Quantity SHIRT-M");
@@ -1320,7 +1321,16 @@ test("receive a purchase directly, with a new supplier, without posting on cance
       page.getByRole("button", { name: "Receive stock" }),
     ).toBeDisabled();
     await qty.fill("4");
-    await page.getByText("Charges, GST & notes").click();
+    await page.getByLabel("Apply GST").check();
+    await page.getByLabel("GST rate %").fill("5");
+    await click("Partial");
+    await page.getByLabel("Amount paid ₹").fill("1100");
+    await expect(
+      page.getByRole("button", { name: "Receive stock" }),
+    ).toBeDisabled();
+    await page.getByLabel("Amount paid ₹").fill("600");
+    await page.getByLabel("Paid by").selectOption("UPI");
+    await page.getByText("Extra charges & notes").click();
     await page.getByLabel(/Extra charges/).fill("10");
     assert.ok(
       await page.evaluate(
@@ -1328,25 +1338,46 @@ test("receive a purchase directly, with a new supplier, without posting on cance
       ),
     );
     await click("Receive stock");
-    await expect(page.getByRole("dialog")).toContainText("₹1,010.00");
+    await expect(page.getByRole("dialog")).toContainText("₹1,060.00");
+    await expect(page.getByRole("dialog")).toContainText("₹460.00");
     await click("Cancel");
     const before = await api("state");
     assert.equal(before.products[0].stock, 0);
+    assert.equal(before.contacts.length, 0);
     assert.equal(
       (await api("purchase-drafts?branch=" + before.branch)).length,
       0,
     );
     await click("Receive stock");
-    await click("Confirm receipt");
+    await click("OK, confirm receipt");
     await expect(page.getByText(/Stock received at Town/)).toBeVisible();
     const after = await api("state");
     assert.equal(after.products[0].stock, 4);
-    assert.equal(
-      after.contacts.find((c) => c.kind === "supplier").balance,
-      101000,
-    );
+    const party = after.contacts.find((c) => c.kind === "supplier");
+    assert.equal(party.balance, 46000);
+    assert.equal(party.location, "Market Road");
+    assert.equal(party.email, "office@example.test");
+    assert.equal(party.gstin, "32ABCDE1234A1Z5");
     assert.equal(after.docs.filter((d) => d.kind === "receive").length, 1);
-    assert.equal(after.payments.length, 0);
+    assert.equal(after.payments[0].amount, 60000);
+    assert.equal(after.payments[0].method, "UPI");
+    await expect(page.locator(".buy-burst")).toHaveCount(1);
+    await supplier.fill("sunrise textiles");
+    await expect(
+      page.getByText("Market Road", { exact: false }).last(),
+    ).toBeVisible();
+    await page.getByLabel("Product and size").fill("SHIRT-M");
+    await page.getByLabel("Product and size").press("Enter");
+    await click("Paid in full");
+    await click("Receive stock");
+    await click("OK, confirm receipt");
+    await expect(page.getByText(/Stock received at Town/)).toBeVisible();
+    const again = await api("state");
+    assert.equal(again.contacts.length, 1);
+    assert.equal(again.contacts[0].balance, 46000);
+    assert.equal(again.products[0].stock, 5);
+    await click("New supplier");
+    await expect(page.getByLabel("GSTIN (optional)")).toBeVisible();
   } finally {
     await browser.close();
   }

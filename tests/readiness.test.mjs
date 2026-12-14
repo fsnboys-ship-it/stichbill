@@ -460,3 +460,90 @@ test("different branch managers request and accept and an unassigned cashier can
     ),
   );
 });
+
+test("purchase review posts tax, stock and part payment together once, with legacy draft support", async () => {
+  const api = client();
+  await api("register", account());
+  await api("master/product", {
+    name: "Shirt",
+    category: "Shirts",
+    department: "Men",
+    variants: [
+      {
+        sku: "RED-M",
+        size: "M",
+        colour: "Red",
+        price: 50000,
+        mrp: 50000,
+        cost: 21000,
+        rate: 1800,
+        inclusive: false,
+      },
+    ],
+  });
+  const state = await api("state"),
+    branch = state.branch,
+    supplier = key();
+  const lines = [{ variant: state.products[0].id, qty: 2, cost: 21000 }];
+  const payload = {
+    creationKey: key(),
+    branch,
+    supplier,
+    lines,
+    newSupplier: {
+      name: "South Textiles",
+      email: "sales@example.test",
+      location: "Park Road",
+    },
+    reference: "TEST-01",
+    interstate: true,
+    terms: {
+      paid: 15000,
+      full: false,
+      method: "bank",
+      tax: { rate: 500, inclusive: true },
+    },
+  };
+  const draft = await api("purchase-drafts", payload);
+  assert.deepEqual(await api("purchase-drafts", payload), draft);
+  await api(
+    "purchase-drafts",
+    { ...payload, creationKey: key(), supplier: key() },
+    409,
+  );
+  const [stored] = await api("purchase-drafts?branch=" + branch);
+  assert.deepEqual(stored.terms, payload.terms);
+  const path = "purchase-drafts/" + draft.id + "/validate";
+  const review = { revision: 1, expectedTotal: 42000, expectedTax: 2000 };
+  await api(path, {}, 409);
+  await api(path, { ...review, revision: 2 }, 409);
+  await api(path, { ...review, expectedTax: 0 }, 409);
+  await api(path, { ...review, expectedTotal: 44000 }, 409);
+  const before = await api("state");
+  assert.equal(before.contacts.length, 1);
+  assert.equal(before.contacts[0].balance, 0);
+  assert.equal(before.products[0].stock, 0);
+  assert.equal(before.payments.length, 0);
+  const receipt = await api(path, review);
+  assert.equal((await api(path, review)).id, receipt.id);
+  const result = await api("state");
+  assert.equal(result.contacts[0].balance, 27000);
+  assert.equal(result.payments.length, 1);
+  assert.equal(result.products[0].stock, 2);
+  const invoice = await api("invoice/" + receipt.id);
+  assert.equal(invoice.igst, 2000);
+  assert.equal(invoice.base, 40000);
+  assert.equal(invoice.payments[0].amount, 15000);
+  assert.equal(invoice.payments[0].method, "bank");
+  await api("doc", {
+    key: key(),
+    kind: "supplier-payment",
+    branch,
+    party: supplier,
+    payments: [{ method: "UPI", amount: 27000 }],
+  });
+  assert.equal((await api("state")).contacts[0].balance, 0);
+  const legacy = await api("purchase-drafts", { branch, lines, supplier });
+  await api("purchase-drafts/" + legacy.id + "/validate", {});
+  assert.equal((await api("state")).products[0].stock, 4);
+});

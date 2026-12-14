@@ -195,6 +195,7 @@ function App({ site, invite = "" }: { site?: Row; invite?: string }) {
     [loading, load] = useState(true),
     [problem, err] = useState(""),
     task = useTask();
+  const supplierShortcut = useRef<(() => void) | null>(null);
   const request = useRef(0);
   async function refresh(b?: string, view = screen + "/" + tab) {
     const seq = ++request.current;
@@ -571,6 +572,11 @@ function App({ site, invite = "" }: { site?: Row; invite?: string }) {
             <h1>
               {screen === "Purchase entry / return" ? "Purchases" : screen}
             </h1>
+            {screen === "Purchase entry / return" && selected === "Purchases" && (
+              <button className="supplier-shortcut" onClick={() => supplierShortcut.current?.()}>
+                <Plus /> New supplier
+              </button>
+            )}
             {screen === "Dashboard" && s.user.role !== "staff" && (
               <button
                 className="primary"
@@ -738,7 +744,7 @@ function App({ site, invite = "" }: { site?: Row; invite?: string }) {
             <Operations {...props} kinds={["customer-payment"]} />
           ) : screen === "Purchase entry / return" &&
             selected === "Purchases" ? (
-            <PurchaseEntry {...props} />
+            <PurchaseEntry {...props} shortcut={supplierShortcut} />
           ) : screen === "Purchase entry / return" &&
             selected === "Purchase returns" ? (
             <Operations {...props} kinds={["purchase-return"]} />

@@ -16,6 +16,11 @@ import {
 } from "./core";
 import { quote } from "./pricing";
 import { optionalOfferCode } from "./campaign-redemptions";
+// Only a direct supplier receipt may override the catalogue tax treatment.
+export const purchaseTax = z.union([
+  z.literal("catalogue"),
+  z.object({ rate: cash.max(10000), inclusive: z.boolean() }),
+]);
 const schema = z.object({
   branch: z.uuid(),
   kind: z.enum([
@@ -36,6 +41,8 @@ const schema = z.object({
   key: z.uuid(),
   walletAmount: cash.optional(),
   additionalCost: cash.optional(),
+  purchaseTax: purchaseTax.optional(),
+  expectedTax: cash.optional(),
   authorizeZero: z.literal(true).optional(),
   expectedActor: z.uuid().optional(),
   seller: z.uuid().optional(),
@@ -108,11 +115,22 @@ export async function post(
     reverse = ["return", "cancel", "purchase-return"].includes(k),
     supplier = purchase || k.startsWith("purchase") || k === "supplier-payment",
     settle = k.endsWith("-payment");
+  if (a.purchaseTax !== undefined && (!receive || a.original))
+    fail("Tax overrides require a direct purchase receipt");
+  const purchaseOverride =
+    a.purchaseTax === "catalogue" ? undefined : a.purchaseTax;
   if (a.offerCode && !sale) fail("Offer codes apply only to sales");
   const promotion = a.offerCode
-    ? await one(e, "select campaign from campaign_cards where t=? and branch=? and code=?", t, b, a.offerCode)
+    ? await one(
+        e,
+        "select campaign from campaign_cards where t=? and branch=? and code=?",
+        t,
+        b,
+        a.offerCode,
+      )
     : null;
-  if (a.offerCode && !promotion) fail("Offer code is unavailable in this branch");
+  if (a.offerCode && !promotion)
+    fail("Offer code is unavailable in this branch");
   const seller =
     sale && a.seller
       ? await one(
@@ -220,8 +238,9 @@ export async function post(
           ? (snapshot?.price ?? l.cost ?? v.cost)
           : (snapshot?.price ?? l.priceOverride ?? v.price),
         cost: snapshot?.cost ?? v.cost,
-        rate: snapshot?.rate ?? v.rate,
-        inclusive: snapshot?.inclusive ?? !!v.inclusive,
+        rate: snapshot?.rate ?? purchaseOverride?.rate ?? v.rate,
+        inclusive:
+          snapshot?.inclusive ?? purchaseOverride?.inclusive ?? !!v.inclusive,
       };
     }),
   );
@@ -244,7 +263,7 @@ export async function post(
   const prices = quote(
     catalogue,
     Math.max(a.discount, customerDiscount),
-    shop.mode === "Regular",
+    shop.mode === "Regular" || !!purchaseOverride,
     a.interstate,
   );
   const items = catalogue.map((l, i) => {
@@ -323,7 +342,9 @@ export async function post(
     const value = !incoming
       ? proportional(current.value, line.rawQty, current.qty)
       : receive
-        ? line.base
+        ? shop.mode === "Regular"
+          ? line.base
+          : line.total
         : reverse && priorLine
           ? proportional(
               priorLine.extended_cost ?? priorLine.cost * priorLine.qty,
@@ -441,6 +462,11 @@ export async function post(
       };
     }
   }
+  if (
+    a.expectedTax !== undefined &&
+    a.expectedTax !== sum("cgst") + sum("sgst") + sum("igst")
+  )
+    fail("Tax changed. Review the purchase before confirming.", 409);
   if (a.expectedTotal !== undefined && a.expectedTotal !== total)
     fail("Price changed. Review the bill before confirming.", 409);
   const monetary = sale || receive || reverse || settle;
@@ -554,8 +580,13 @@ export async function post(
   );
   if (promotion)
     statements.push(
-      sql(e, "insert into campaign_redemptions(t,doc,campaign) values(?,?,?)",
-        t, doc, promotion.campaign),
+      sql(
+        e,
+        "insert into campaign_redemptions(t,doc,campaign) values(?,?,?)",
+        t,
+        doc,
+        promotion.campaign,
+      ),
     );
   for (const l of items) {
     if (original) {
