@@ -76,7 +76,6 @@ button:disabled {
   opacity: 0.55;
 }
 button.primary,
-.payment-panel .total + button,
 .auth form button {
   background: var(--green);
 }

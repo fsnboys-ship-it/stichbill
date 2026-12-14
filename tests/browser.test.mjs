@@ -858,6 +858,14 @@ test("desktop billing reuses a phone match, holds safely, then reopens a stocked
     await expect(page.getByLabel("Amount received ₹")).toBeFocused();
     await page.keyboard.press("F2");
     await expect(search).toBeFocused();
+    await expect(page.locator(".payment-medium button")).toHaveText([
+      "Cash",
+      "UPI",
+      "Card",
+    ]);
+    await expect(page.locator(".payment-medium")).not.toContainText("More");
+    await page.getByLabel("Payment method").selectOption("bank");
+    await expect(page.locator(".payment-label span")).toHaveText("bank");
     await click("UPI");
     await expect(
       page.getByRole("combobox", { name: "Payment method", exact: true }),
@@ -1027,6 +1035,10 @@ test("textile billing limits item entry to inventory and saves a discounted part
     ).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Hold bill" })).toBeVisible();
     const sizeDialog = page.getByRole("dialog", { name: "Size grid" });
+    await expect(page.getByRole("button", { name: "Size grid" })).toHaveCount(
+      0,
+    );
+    await page.keyboard.press("F3");
     await click("Size grid");
     await sizeDialog.getByLabel("Find a style").fill("blue cot");
     await sizeDialog.getByRole("button", { name: /Cotton shirt/ }).click();

@@ -393,8 +393,7 @@ button.new-product,
 .bill-extras,
 .payment-body,
 .bill-summary,
-.line-count,
-.pay-select {
+.line-count {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -529,8 +528,7 @@ button.new-product,
   padding: 10px;
   font-size: 0.9rem;
 }
-.payment-panel .panel > h2,
-.pay-select span {
+.payment-panel .panel > h2 {
   position: absolute;
   clip-path: inset(50%);
   width: 1px;
@@ -857,27 +855,6 @@ button.new-product,
   border-color: #669ff6;
   color: #105dc8;
 }
-.quick-method option {
-  color: var(--ink);
-}
-.pay-select b {
-  position: absolute;
-  pointer-events: none;
-  left: 12px;
-  color: #51627c;
-  font-weight: 600;
-  font-size: 0.95rem;
-}
-.pay-select b:after {
-  content: "";
-  display: inline-block;
-  margin: 0 0 3px 11px;
-  width: 7px;
-  height: 7px;
-  border-right: 2px solid;
-  border-bottom: 2px solid;
-  transform: rotate(45deg);
-}
 .checkout-footer .total + button:disabled {
   background: #e0e8ef;
   box-shadow: none;
@@ -1025,7 +1002,7 @@ button.new-product,
   font-size: 0.86rem;
 }
 .buyer-note {
-  color: #067556;
+  color: #1451ab;
 }
 .buyer-warning {
   color: #a13c12;
@@ -1092,13 +1069,13 @@ button.new-product,
 .bill-entry {
   display: grid;
   width: 100%;
-  grid-template-columns: 0.95fr 1fr 1.28fr 1.3fr;
+  grid-template-columns: 1.16fr 1fr 1.28fr 1.3fr;
   align-items: center;
   gap: clamp(14px, 1.6vw, 32px);
 }
 .bill-entry label,
 .gross-amount,
-.payment-medium > span {
+.payment-medium .payment-label {
   min-width: 0;
   color: #3a516e;
   font-size: clamp(1rem, 1.04vw, 1.17rem);
@@ -1115,6 +1092,22 @@ button.new-product,
   min-height: 50px;
   font-size: clamp(1.35rem, 1.5vw, 1.7rem);
   overflow-wrap: anywhere;
+}
+.bill-entry > .gross-amount:first-child {
+  align-self: stretch;
+  align-content: center;
+  gap: 3px;
+  padding: 8px clamp(10px, 1vw, 18px);
+  border-radius: 12px;
+  color: #e5efff;
+  background: linear-gradient(110deg, #1046b0, #1662d7);
+}
+.bill-entry > .gross-amount:first-child strong {
+  min-height: 0;
+  color: white;
+  font-size: clamp(1.38rem, 1.65vw, 1.9rem);
+  letter-spacing: -0.035em;
+  line-height: 1.2;
 }
 .pos .payment-body .bill-entry input {
   min-height: 50px;
@@ -1149,8 +1142,8 @@ button.new-product,
   border: 1px solid #f3d594;
 }
 .payment-feedback .change-notice {
-  color: #087755;
-  background: #e8f7f1;
+  color: #1049af;
+  background: #edf4ff;
 }
 .payment-feedback strong {
   font-size: 1.2rem;
@@ -1164,27 +1157,37 @@ button.new-product,
 .payment-medium .pay-options {
   width: auto;
 }
-.payment-body .pay-options button,
-.payment-body .pay-select select {
+.payment-body .pay-options button {
   min-height: 46px;
   font-size: 1.05rem;
   font-weight: 600;
   padding: 8px clamp(12px, 1.4vw, 28px);
 }
-.payment-body .pay-select {
+.payment-label {
   position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 40px;
+  border-radius: 6px;
 }
-.pos .payment-body .quick-method {
-  width: 100px;
-  color: transparent;
+.payment-label span::first-letter {
+  text-transform: uppercase;
+}
+.payment-label svg {
+  width: 16px;
+  height: 16px;
+}
+.payment-label:focus-within {
+  outline: 3px solid #81bafa;
+  outline-offset: 2px;
+}
+.pos .payment-label select {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  opacity: 0;
   cursor: pointer;
-  appearance: none;
-}
-.pay-select b {
-  left: 50%;
-  transform: translateX(-50%);
-  white-space: nowrap;
-  font-size: 1rem;
 }
 .bill-summary:empty {
   display: none;
@@ -1208,7 +1211,7 @@ button.new-product,
 .checkout-footer .total strong {
   font-size: clamp(1.65rem, 1.9vw, 2rem);
   letter-spacing: -0.03em;
-  color: #087755;
+  color: #1049af;
 }
 .checkout-footer .total + button {
   min-height: 54px;
@@ -1289,7 +1292,7 @@ button.new-product,
   }
   .bill-entry {
     gap: 10px;
-    grid-template-columns: 1fr 0.9fr 1.4fr 1.25fr;
+    grid-template-columns: 1.25fr 0.9fr 1.4fr 1.25fr;
   }
   .bill-entry label,
   .gross-amount {
@@ -1317,8 +1320,8 @@ button.new-product,
     flex-wrap: wrap;
     gap: 8px;
   }
-  .payment-medium > span {
-    width: 100%;
+  .payment-medium .payment-label {
+    min-height: 36px;
   }
   .payment-medium .pay-options {
     flex: 1;
@@ -1333,21 +1336,12 @@ button.new-product,
   }
 }
 @media (max-width: 580px) {
-  .payment-medium .pay-options svg {
-    display: none;
-  }
   .payment-medium .pay-options {
+    flex-basis: 100%;
     gap: 6px;
   }
   .payment-body .pay-options button {
     font-size: 1rem;
-  }
-  .payment-body .pay-select,
-  .pos .payment-body .quick-method {
-    width: 76px;
-  }
-  .payment-medium .pay-select:has(select:not(.quick-method)) {
-    width: 100%;
   }
   .bill-entry > :nth-child(3),
   .payment-feedback {

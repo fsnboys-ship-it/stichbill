@@ -1,5 +1,5 @@
 import { useMemo, type RefObject } from "react";
-import { Trash2, Plus, Minus, Table2 } from "lucide-react";
+import { Trash2, Plus, Minus } from "lucide-react";
 import { money, type Row } from "./lib";
 import { ItemSearch, useCatalogue } from "./item-search";
 
@@ -18,7 +18,6 @@ export function BillTable({
   ready,
   next,
   add,
-  grid,
   update,
   remove,
 }: {
@@ -29,7 +28,6 @@ export function BillTable({
   ready: boolean;
   next: RefObject<HTMLInputElement | null>;
   add: (product: Row) => void;
-  grid: () => void;
   update: (id: string, values: Partial<CartLine>) => void;
   remove: (id: string) => void;
 }) {
@@ -228,15 +226,6 @@ export function BillTable({
                 focusRow(v.id);
               }}
             />
-            <button
-              className="grid-trigger"
-              type="button"
-              disabled={!ready || !variants.length}
-              onClick={grid}
-            >
-              <Table2 />
-              Size grid
-            </button>
           </div>
         </div>
       </div>

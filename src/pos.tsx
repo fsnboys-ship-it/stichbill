@@ -8,6 +8,7 @@ import {
   CreditCard,
   QrCode,
   ChevronRight,
+  ChevronDown,
 } from "lucide-react";
 import { ItemDialog } from "./bill-items";
 import { available } from "./item-search";
@@ -653,7 +654,6 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                   ready={ready}
                   next={nextItem}
                   add={addProduct}
-                  grid={() => setPicker({ grid: "" })}
                   update={(id, values) =>
                     setCart((c) =>
                       c.map((l) =>
@@ -817,34 +817,14 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                 </div>
               </div>
               <div className="payment-medium">
-                <span>Payment medium</span>
-                <div className="pay-options">
-                  {["cash", "UPI", "card"].map((value, i) => {
-                    const Icon = [Banknote, QrCode, CreditCard][i];
-                    return (
-                      <button
-                        key={value}
-                        aria-pressed={method === value}
-                        onClick={() => pay(value)}
-                      >
-                        <Icon />
-                        {value === "UPI"
-                          ? value
-                          : value === "cash"
-                            ? "Cash"
-                            : "Card"}
-                      </button>
-                    );
-                  })}
-                </div>
-                <label className="pay-select">
-                  <span>Payment method</span>
+                <label className="payment-label">
+                  <span aria-hidden="true">
+                    {["cash", "UPI", "card"].includes(method)
+                      ? "Payment medium"
+                      : method}
+                  </span>
+                  <ChevronDown aria-hidden="true" />
                   <select
-                    className={
-                      ["cash", "UPI", "card"].includes(method)
-                        ? "quick-method"
-                        : ""
-                    }
                     aria-label="Payment method"
                     ref={methodField}
                     value={method}
@@ -865,10 +845,26 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                       </option>
                     ))}
                   </select>
-                  {["cash", "UPI", "card"].includes(method) && (
-                    <b aria-hidden="true">More</b>
-                  )}
                 </label>
+                <div className="pay-options">
+                  {["cash", "UPI", "card"].map((value, i) => {
+                    const Icon = [Banknote, QrCode, CreditCard][i];
+                    return (
+                      <button
+                        key={value}
+                        aria-pressed={method === value}
+                        onClick={() => pay(value)}
+                      >
+                        <Icon />
+                        {value === "UPI"
+                          ? value
+                          : value === "cash"
+                            ? "Cash"
+                            : "Card"}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
               {method === "mixed" && (
                 <>

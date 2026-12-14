@@ -60,10 +60,6 @@ button.grid-trigger:hover {
   background: #dceaff;
   color: #164893;
 }
-.textile-grid .next-item button svg {
-  position: static;
-  color: currentColor;
-}
 .item-matches {
   position: fixed;
   z-index: 1500;
@@ -217,9 +213,6 @@ button.grid-trigger:hover {
   .textile-grid .next-item > [role="cell"]:nth-child(2) {
     grid-column: 2/-1;
     gap: 5px;
-  }
-  .textile-grid .next-item .grid-trigger svg {
-    display: none;
   }
   button.grid-trigger {
     padding-inline: 9px;
