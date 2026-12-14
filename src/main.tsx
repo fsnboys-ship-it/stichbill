@@ -593,7 +593,7 @@ function App({ site, invite = "" }: { site?: Row; invite?: string }) {
                   onClick={() => open(screen, name)}
                 >
                   {Icon && <Icon />}
-                  {name}
+                  {name === "Purchases" ? "New purchase" : name}
                 </button>
               );
             })}

@@ -342,13 +342,18 @@ test("shop operator creates a metre product, receives stock, bills a length and 
       .selectOption({ label: "Sample mill" });
     await page.getByLabel("Product and size").fill("ROLL");
     await page.getByLabel("Product and size").press("Enter");
-    await fill("Quantity", 2.75);
-    await fill("Unit cost ₹", 20);
+    await fill("Quantity ROLL", 2.75);
+    await fill("Unit cost ROLL", 20);
     await fill("Supplier invoice reference", "F-001");
-    await click("Add item");
     await click("Save draft");
-    page.once("dialog", (d) => d.accept());
-    await click("Validate and add stock");
+    await expect(page.getByText(/Draft saved/)).toBeVisible();
+    assert.equal((await state()).products[0].stock, 0);
+    await click("Close draft");
+    await page.getByText("Saved drafts (1)").click();
+    await click("Open");
+    await expect(page.getByLabel("Quantity ROLL")).toHaveValue("2.75");
+    await click("Receive stock");
+    await click("Confirm receipt");
     await expect.poll(async () => (await state()).products[0].stock).toBe(2.75);
     await click("Billing");
     await page.getByLabel("Select item", { exact: true }).fill("Test fabric");
@@ -1243,6 +1248,105 @@ test("client branding on login, billing, compact navigation and print", async ()
     await expect(login.locator(".shop-wordmark")).toHaveAccessibleName(
       tenant.name,
     );
+  } finally {
+    await browser.close();
+  }
+});
+
+test("receive a purchase directly, with a new supplier, without posting on cancel", async () => {
+  if (!["localhost", "127.0.0.1"].includes(new URL(base).hostname))
+    throw Error("Local tests only");
+  const browser = await chromium.launch({
+    executablePath:
+      process.env.CHROMIUM_PATH ??
+      (existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined),
+    args: ["--no-sandbox"],
+  });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+    });
+    page.setDefaultTimeout(7000);
+    const api = async (path, data) => {
+      const res = await page.request.fetch(base + "/api/" + path, {
+        method: data ? "POST" : "GET",
+        data,
+      });
+      assert.ok(res.ok(), await res.text());
+      return res.json();
+    };
+    await api("register", {
+      business: "Clothing",
+      shop: "Retail",
+      branch: "Town",
+      name: "Owner",
+      email: crypto.randomUUID() + "@example.test",
+      password: crypto.randomUUID(),
+    });
+    await api("master/product", {
+      name: "Cotton shirt",
+      category: "Shirts",
+      department: "Men",
+      variants: [
+        {
+          sku: "SHIRT-M",
+          size: "M",
+          colour: "Blue",
+          price: 39900,
+          cost: 25000,
+          mrp: 55000,
+          rate: 0,
+          inclusive: true,
+        },
+      ],
+    });
+    const click = (name) =>
+      page.getByRole("button", { name, exact: true }).click();
+    await page.goto(base);
+    await click("Purchase entry / return");
+    await click("New supplier");
+    await page.getByLabel("Supplier name").fill("sunrise textiles");
+    await click("Save supplier");
+    await expect(
+      page.getByLabel("Supplier", { exact: true }).locator("option:checked"),
+    ).toHaveText("Sunrise Textiles");
+    await page.getByLabel("Product and size").fill("SHIRT-M");
+    await page.getByLabel("Product and size").press("Enter");
+    const qty = page.getByLabel("Quantity SHIRT-M");
+    await expect(qty).toBeFocused();
+    await expect(page.getByLabel("Unit cost SHIRT-M")).toHaveValue("250.00");
+    await qty.fill("1.5");
+    await expect(
+      page.getByRole("button", { name: "Receive stock" }),
+    ).toBeDisabled();
+    await qty.fill("4");
+    await page.getByText("Charges, GST & notes").click();
+    await page.getByLabel(/Extra charges/).fill("10");
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    await click("Receive stock");
+    await expect(page.getByRole("dialog")).toContainText("₹1,010.00");
+    await click("Cancel");
+    const before = await api("state");
+    assert.equal(before.products[0].stock, 0);
+    assert.equal(
+      (await api("purchase-drafts?branch=" + before.branch)).length,
+      0,
+    );
+    await click("Receive stock");
+    await click("Confirm receipt");
+    await expect(page.getByText(/Stock received at Town/)).toBeVisible();
+    const after = await api("state");
+    assert.equal(after.products[0].stock, 4);
+    assert.equal(
+      after.contacts.find((c) => c.kind === "supplier").balance,
+      101000,
+    );
+    assert.equal(after.docs.filter((d) => d.kind === "receive").length, 1);
+    assert.equal(after.payments.length, 0);
   } finally {
     await browser.close();
   }
