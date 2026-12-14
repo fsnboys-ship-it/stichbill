@@ -28,7 +28,11 @@ export async function businessTotals(
     `with periods as (select * from docs where t=?1 and created>=?2 and created<?3),
     sales as (select branch,sum(total) sales,sum(base) revenue from periods where kind in ('sale','return','cancel') group by branch),
     costs as (select d.branch,sum((case when d.kind='sale' then 1 else -1 end)*coalesce(lv.extended_cost,l.qty*l.cost)) cost from periods d join lines l on l.t=d.t and l.doc=d.id left join line_values lv on lv.t=l.t and lv.doc=l.doc and lv.variant=l.variant where d.kind in ('sale','return','cancel') group by d.branch),
-    spending as (select branch,sum(amount) expenses from outgoings where t=?1 and not voided and paid_on between ?4 and ?5 group by branch),
+    spending as (select branch,sum(amount) expenses from (
+      select branch,amount from outgoings where t=?1 and not voided and paid_on between ?4 and ?5
+      union all
+      select branch,json_extract(data,'$.expenseAmount') from periods where kind='receive'
+    ) group by branch),
     balances as (select d.branch,sum(case when c.kind='supplier' then d.credit else 0 end) supplier,sum(case when c.kind='customer' then d.credit else 0 end) customer from docs d join contacts c on c.t=d.t and c.id=d.party where d.t=?1 group by d.branch),
     collections as (select d.branch,sum(case when p.method='cash' then p.amount else 0 end) cash,sum(case when p.method!='cash' then p.amount else 0 end) digital from periods d join payments p on p.t=d.t and p.doc=d.id where d.kind in ('sale','return','cancel','customer-payment','customer-payment-reversal') group by d.branch)
     select b.id,b.name,s.name shop,coalesce(sales,0) sales,coalesce(revenue,0) revenue,coalesce(cost,0) cost,coalesce(expenses,0) expenses,coalesce(cash,0) cash,coalesce(digital,0) digital,coalesce(customer,0) customer,coalesce(supplier,0) supplier,

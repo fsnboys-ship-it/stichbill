@@ -377,6 +377,60 @@ test("supplier charges reconcile to inventory and reversals, and imported archiv
   assert.ok(
     corrected.products.every((p) => p.stock === 0 && p.stock_value === 0),
   );
+  const list = "outgoings?kind=expense&branch=" + branch;
+  assert.deepEqual(await api(list), []);
+  const separate = await api("purchase-drafts", {
+    ...draftPayload,
+    creationKey: key(),
+    reference: "FEE-ONLY",
+    terms: { tax: "catalogue", paid: 25, method: "cash", expenseCharge: true },
+  });
+  const saved = await api("purchase-drafts?branch=" + branch);
+  assert.equal(
+    saved.find((d) => d.id === separate.id).terms.expenseCharge,
+    true,
+  );
+  assert.deepEqual(await api(list), []);
+  const validate = "purchase-drafts/" + separate.id + "/validate";
+  const review = {
+    revision: separate.revision,
+    expectedTotal: 350,
+    expectedTax: 0,
+  };
+  const posted = await api(validate, review);
+  assert.equal((await api(validate, review)).id, posted.id);
+  const received = await api("state");
+  assert.equal(received.contacts.find((c) => c.id === supplier).balance, 325);
+  assert.equal((await api("till?branch=" + branch)).movement, -25);
+  const totals = (await api("business-totals")).find(
+    (row) => row.id === branch,
+  );
+  assert.equal(totals.stock_value, 300);
+  assert.equal(totals.expenses, 50);
+  const fees = await api(list);
+  assert.equal(fees.length, 1);
+  assert.equal(fees[0].amount, 50);
+  const page = await api(
+    "spending-page?kind=expense&branch=" +
+      branch +
+      "&category=Purchase%20charges",
+  );
+  assert.equal(page.monthly, 50);
+  assert.equal(page.breakdown[0].amount, 50);
+  await api("outgoings/" + fees[0].id + "/void", { reason: "Duplicate" }, 404);
+  await api("doc", {
+    key: key(),
+    branch,
+    kind: "purchase-return",
+    original: posted.id,
+    lines,
+    note: "Goods only",
+  });
+  assert.equal(
+    (await api("state")).contacts.find((c) => c.id === supplier).balance,
+    25,
+  );
+  assert.equal((await api(list))[0].amount, 50);
 });
 
 test("different branch managers request and accept and an unassigned cashier cannot cancel invoices", async () => {

@@ -23,6 +23,7 @@ const receiptTerms = z.object({
   paid: cash,
   full: z.boolean().default(false),
   method: z.enum(["cash", "UPI", "card", "bank"]),
+  expenseCharge: z.literal(true).optional(),
 });
 const newSupplier = z.object({
   name: label,
@@ -280,6 +281,7 @@ export async function validatePurchaseDraft(
         expectedTotal: review.expectedTotal,
         expectedTax: review.expectedTax,
         purchaseTax: terms?.tax,
+        expenseCharge: terms?.expenseCharge,
         payments: terms?.paid
           ? [{ method: terms.method, amount: terms.paid }]
           : [],

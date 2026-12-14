@@ -1339,6 +1339,9 @@ test("receive a purchase directly, with a new supplier, without posting on cance
     await expect(status).toHaveText("Paid in full");
     await page.getByText("Extra charges & notes").click();
     await page.getByLabel(/Extra charges/).fill("2000");
+    const allocation = page.getByLabel("How to record this charge");
+    await expect(allocation).toHaveValue("stock");
+    await allocation.selectOption("expense");
     await page.getByLabel("Notes", { exact: true }).fill("Delivery charges");
     await expect(page.locator(".buy-summary .buy-total")).toContainText(
       "₹4,100.00",
@@ -1369,6 +1372,7 @@ test("receive a purchase directly, with a new supplier, without posting on cance
     await expect(page.getByRole("dialog")).toContainText("₹4,100.00");
     await expect(page.getByRole("dialog")).toContainText("₹2,100.00");
     await expect(page.getByRole("dialog")).toContainText("Partial · UPI");
+    await expect(page.getByRole("dialog")).toContainText("Separate expense");
     await click("Cancel");
     const before = await api("state");
     assert.equal(before.products[0].stock, 0);
@@ -1390,6 +1394,16 @@ test("receive a purchase directly, with a new supplier, without posting on cance
     assert.equal(after.docs.filter((d) => d.kind === "receive").length, 1);
     assert.equal(after.payments[0].amount, 200000);
     assert.equal(after.payments[0].method, "UPI");
+    assert.equal(after.products[0].stock_value, 210000);
+    const expenses = await api(
+      "spending-page?kind=expense&branch=" + after.branch,
+    );
+    assert.equal(expenses.items.length, 1);
+    assert.equal(expenses.items[0].amount, 200000);
+    assert.equal(
+      expenses.items[0].purchase_number,
+      after.docs.find((d) => d.kind === "receive").number,
+    );
     await expect(page.locator(".buy-burst")).toHaveCount(1);
     await supplier.fill("sunrise textiles");
     await expect(

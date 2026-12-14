@@ -1,4 +1,4 @@
-import {apiRoot} from "./lib";
+import { apiRoot } from "./lib";
 import { businessDay } from "../shared/business-date";
 import { useEffect, useState } from "react";
 import { api, csv, money, type Row, type State, useTask } from "./lib";
@@ -331,7 +331,15 @@ export function Spending({
                   "Recorded by",
                   "",
                 ]
-              : ["Date", "Type", "Amount", "Paid by", "Note", "Recorded by", ""]
+              : [
+                  "Date",
+                  "Type",
+                  "Amount",
+                  "Payment source",
+                  "Note",
+                  "Recorded by",
+                  "",
+                ]
           }
           rows={shown.map((x) => [
             x.paid_on,
@@ -354,11 +362,13 @@ export function Spending({
                 </button>
               )}
             </div>,
-            !isPayroll && !x.voided ? (
+            x.purchase_number ? (
+              <small>Recorded with purchase</small>
+            ) : !isPayroll && !x.voided ? (
               <div>
                 <button onClick={() => editing(x)}>Edit expense</button>{" "}
                 {x.has_receipt ? (
-                  <a href={apiRoot+"outgoings/" + x.id + "/receipt"}>
+                  <a href={apiRoot + "outgoings/" + x.id + "/receipt"}>
                     Download receipt
                   </a>
                 ) : (
@@ -372,7 +382,7 @@ export function Spending({
                         if (file)
                           void task.run(async () => {
                             const r = await fetch(
-                              apiRoot+"outgoings/" + x.id + "/receipt",
+                              apiRoot + "outgoings/" + x.id + "/receipt",
                               { method: "POST", body: file },
                             );
                             if (!r.ok)

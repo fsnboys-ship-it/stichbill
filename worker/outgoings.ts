@@ -30,6 +30,23 @@ const entry = z.object({
   paid_on: z.iso.date(),
 });
 
+// Purchase charges are read-only expenses. Their payments are already in
+// the supplier ledger, so they never create another cash register entry.
+// All expense queries bind tenant, branch and kind in the first three slots.
+const spendingSource = `(
+  select t,branch,id,revision,kind,category,staff,period,note,amount,method,paid_on,
+    voided,void_reason,actor,created,null purchase_number
+  from outgoings where t=?1 and branch=?2 and kind=?3
+  union all
+  select t,branch,id,1,'expense','Purchase charges',null,'',
+    number || ' · ' || coalesce(json_extract(data,'$.contact.name'),'Supplier') ||
+      case when length(json_extract(data,'$.note'))>0 then ' · ' || json_extract(data,'$.note') else '' end,
+    json_extract(data,'$.expenseAmount'),'Supplier invoice',date(created,'+330 minutes'),
+    0,'',actor,created,number
+  from docs where t=?1 and branch=?2 and ?3='expense' and kind='receive'
+    and json_extract(data,'$.expenseAmount')>0
+)`;
+
 export async function listOutgoings(
   e: Env,
   u: User,
@@ -42,7 +59,7 @@ export async function listOutgoings(
   await branch(e, u, branchId);
   return rows(
     e,
-    "select o.revision,exists(select 1 from expense_receipts r where r.t=o.t and r.record=o.id) has_receipt,o.id,o.kind,o.category,o.staff,o.period,o.note,o.amount,o.method,o.paid_on,o.voided,o.void_reason,(select name from users a where a.t=o.t and a.id=o.actor) created_by,u.name staff_name from outgoings o left join users u on u.t=o.t and u.id=o.staff where o.t=? and o.branch=? and o.kind=? order by o.paid_on desc,o.created desc",
+    `select o.purchase_number,o.revision,exists(select 1 from expense_receipts r where r.t=o.t and r.record=o.id) has_receipt,o.id,o.kind,o.category,o.staff,o.period,o.note,o.amount,o.method,o.paid_on,o.voided,o.void_reason,(select name from users a where a.t=o.t and a.id=o.actor) created_by,u.name staff_name from ${spendingSource} o left join users u on u.t=o.t and u.id=o.staff where o.t=?1 and o.branch=?2 and o.kind=?3 order by o.paid_on desc,o.created desc`,
     u.t,
     branchId,
     kind,
@@ -269,7 +286,7 @@ export async function spendingPage(e: Env, u: User, url: URL) {
   z.iso.date().parse(from);
   z.iso.date().parse(to);
   const where =
-    "o.t=? and o.branch=? and o.kind=? and o.paid_on between ? and ? and (?='' or o.period=?) and (?='' or o.category=?)";
+    "o.t=?1 and o.branch=?2 and o.kind=?3 and o.paid_on between ? and ? and (?='' or o.period=?) and (?='' or o.category=?)";
   const args = [
     u.t,
     branchId,
@@ -283,7 +300,7 @@ export async function spendingPage(e: Env, u: User, url: URL) {
   ];
   const list = await rows(
     e,
-    "select o.id,o.revision,o.kind,o.category,o.staff,o.period,o.note,o.amount,o.method,o.paid_on,o.voided,o.void_reason,(select name from users a where a.t=o.t and a.id=o.actor) created_by,u.name staff_name,exists(select 1 from expense_receipts r where r.t=o.t and r.record=o.id) has_receipt from outgoings o left join users u on u.t=o.t and u.id=o.staff where " +
+    `select o.purchase_number,o.id,o.revision,o.kind,o.category,o.staff,o.period,o.note,o.amount,o.method,o.paid_on,o.voided,o.void_reason,(select name from users a where a.t=o.t and a.id=o.actor) created_by,u.name staff_name,exists(select 1 from expense_receipts r where r.t=o.t and r.record=o.id) has_receipt from ${spendingSource} o left join users u on u.t=o.t and u.id=o.staff where ` +
       where +
       " order by o.paid_on desc,o.created desc,o.id limit 51 offset ?",
     ...args,
@@ -291,21 +308,21 @@ export async function spendingPage(e: Env, u: User, url: URL) {
   );
   const breakdown = await rows(
     e,
-    "select o.category,sum(o.amount) amount from outgoings o where " +
+    `select o.category,sum(o.amount) amount from ${spendingSource} o where ` +
       where +
       " and not o.voided group by o.category",
     ...args,
   );
   const categories = await rows(
     e,
-    "select distinct category from outgoings where t=? and branch=? and kind=?",
+    `select distinct category from ${spendingSource} where t=?1 and branch=?2 and kind=?3`,
     u.t,
     branchId,
     kind,
   );
   const monthly = await one(
     e,
-    "select coalesce(sum(amount),0) amount from outgoings where t=? and branch=? and kind=? and not voided and paid_on between date('now','+330 minutes','start of month') and date('now','+330 minutes')",
+    `select coalesce(sum(amount),0) amount from ${spendingSource} where t=?1 and branch=?2 and kind=?3 and not voided and paid_on between date('now','+330 minutes','start of month') and date('now','+330 minutes')`,
     u.t,
     branchId,
     kind,

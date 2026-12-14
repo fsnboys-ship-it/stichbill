@@ -83,8 +83,10 @@ export function PurchaseHistory({ s }: { s: State }) {
             <>
               {!!detail.data?.additionalCost && (
                 <p>
-                  Extra charges included in line totals ·{" "}
-                  {money(detail.data.additionalCost)}
+                  {detail.data.expenseAmount
+                    ? "Extra charges recorded as a separate expense"
+                    : "Extra charges included in line totals"}{" "}
+                  · {money(detail.data.additionalCost)}
                 </p>
               )}
               <p>

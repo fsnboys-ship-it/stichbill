@@ -41,6 +41,7 @@ const schema = z.object({
   key: z.uuid(),
   walletAmount: cash.optional(),
   additionalCost: cash.optional(),
+  expenseCharge: z.literal(true).optional(),
   purchaseTax: purchaseTax.optional(),
   expectedTax: cash.optional(),
   authorizeZero: z.literal(true).optional(),
@@ -289,22 +290,27 @@ export async function post(
     }
     return { ...l, ...p };
   });
+  // Supplier-billed expenses stay on the invoice but outside stock and item returns.
+  const expenseAmount = a.expenseCharge ? (a.additionalCost ?? 0) : 0;
+  if (a.expenseCharge && !expenseAmount) fail("Enter a positive charge");
   if (a.additionalCost) {
     if (!receive || original)
       fail("Additional cost requires a direct purchase receipt");
     const base = items.reduce((n, l) => n + l.base, 0);
     if (!base) fail("Additional costs require a positive goods value");
-    let prior = 0;
-    for (const l of items) {
-      const next = prior + l.base;
-      const share =
-        proportional(a.additionalCost, next, base) -
-        proportional(a.additionalCost, prior, base);
-      l.base += share;
-      l.total += share;
-      prior = next;
+    if (!expenseAmount) {
+      let prior = 0;
+      for (const l of items) {
+        const next = prior + l.base;
+        const share =
+          proportional(a.additionalCost, next, base) -
+          proportional(a.additionalCost, prior, base);
+        l.base += share;
+        l.total += share;
+        prior = next;
+      }
     }
-    if (items.reduce((n, l) => n + l.total, 0) > 1e9)
+    if (items.reduce((n, l) => n + l.total, expenseAmount) > 1e9)
       fail("Receipt exceeds supported amount");
   }
   const inventoryOps = new Map<string, D1PreparedStatement[]>();
@@ -397,7 +403,7 @@ export async function post(
   if (walletAmount && (!party || !["sale", "return", "cancel"].includes(k)))
     fail("Choose a customer for store credit");
   const paid = a.payments.reduce((n, p) => n + p.amount, walletAmount),
-    total = settle ? paid : sum("total");
+    total = settle ? paid : sum("total") + expenseAmount;
   let discountAudit: Record<string, unknown> | null = null;
   if (sale) {
     const discounted = sum("total") === 0 || items.some((l) => l.discount > 0);
@@ -535,6 +541,7 @@ export async function post(
     snapshot = JSON.stringify({
       discountAudit,
       additionalCost: a.additionalCost ?? 0,
+      ...(expenseAmount ? { expenseAmount } : {}),
       shop: old?.shop ?? shop,
       contact: contact
         ? {
@@ -569,7 +576,7 @@ export async function post(
       a.key,
       fingerprint,
       sign * total,
-      sign * sum("base"),
+      sign * (sum("base") + expenseAmount),
       sign * sum("cgst"),
       sign * sum("sgst"),
       sign * sum("igst"),

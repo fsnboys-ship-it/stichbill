@@ -161,6 +161,7 @@ export function PurchaseEntry({
     [drafts, setDrafts] = useState<Row[]>([]),
     [interstate, setInterstate] = useState(false),
     [extra, setExtra] = useState(""),
+    [expenseCharge, setExpenseCharge] = useState(false),
     [invoiceDate, setInvoiceDate] = useState(businessDay()),
     [reference, setReference] = useState(""),
     [record, setRecord] = useState(""),
@@ -253,7 +254,16 @@ export function PurchaseEntry({
     (customTax && !(paise(rate) > 0 && paise(rate) <= 10000)
       ? "Enter a GST rate up to 100%."
       : bill.error || paymentError);
-  const terms = { tax, paid, full: payment === "Paid in full", method };
+  const terms = {
+    tax,
+    paid,
+    full: payment === "Paid in full",
+    method,
+    ...(charges > 0 && expenseCharge ? { expenseCharge: true } : {}),
+  };
+  const chargeLabel = expenseCharge
+    ? "Separate expense"
+    : "Included in product cost";
   const body = {
     terms,
     supplier,
@@ -349,6 +359,7 @@ export function PurchaseEntry({
     setReference(d?.reference ?? "");
     setInvoiceDate(d?.invoice_date ?? businessDay());
     setExtra(d?.additional_cost ? String(d.additional_cost / 100) : "");
+    setExpenseCharge(!!d?.terms?.expenseCharge);
     setInterstate(!!d?.interstate);
     setNote(d?.note ?? "");
     setOptions(!!(d?.additional_cost || d?.note));
@@ -723,7 +734,7 @@ export function PurchaseEntry({
         )}
         {!!charges && (
           <div>
-            <span>Extra charges</span>
+            <span>Extra charges · {chargeLabel}</span>
             <b>{money(charges)}</b>
           </div>
         )}
@@ -741,12 +752,36 @@ export function PurchaseEntry({
               inputMode="decimal"
               placeholder="0.00"
               value={extra}
-              onChange={(e) => setExtra(e.target.value)}
+              onChange={(e) => {
+                setExtra(e.target.value);
+                if (!(Number(e.target.value) > 0)) setExpenseCharge(false);
+              }}
             />
           </label>
           <small className="buy-extra-hint">
             Added once after GST. Enter only charges billed by the supplier.
           </small>
+          {charges > 0 && (
+            <>
+              <label>
+                How to record this charge
+                <select
+                  value={expenseCharge ? "expense" : "stock"}
+                  onChange={(e) =>
+                    setExpenseCharge(e.target.value === "expense")
+                  }
+                >
+                  <option value="stock">Include in product cost</option>
+                  <option value="expense">Record as separate expense</option>
+                </select>
+              </label>
+              <small className="buy-extra-hint">
+                {expenseCharge
+                  ? "Appears in Expenses when stock arrives. Stays on the supplier bill if goods are returned."
+                  : "Spreads the charge across items by value."}
+              </small>
+            </>
+          )}
           <label>
             Notes
             <input
@@ -899,7 +934,7 @@ export function PurchaseEntry({
           </div>
           {!!charges && (
             <div>
-              <span>Extra charges</span>
+              <span>Extra charges · {chargeLabel}</span>
               <b>{money(charges)}</b>
             </div>
           )}
