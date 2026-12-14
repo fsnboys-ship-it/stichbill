@@ -81,6 +81,8 @@ import "./style.css";
 import "./counter.css";
 import "./workspace.css";
 import "./menswear.css";
+import { ShopBrand, PlatformSignature } from "./branding";
+import "./branding.css";
 
 const navigationIcons: Record<string, LucideIcon> = {
   Dashboard: LayoutDashboard,
@@ -308,22 +310,22 @@ function App({ site, invite = "" }: { site?: Row; invite?: string }) {
   if (loading) return <main>Opening StitchBill…</main>;
   if (!s)
     return (
-      <div className="auth">
+      <div className={site ? "auth client-login" : "auth"}>
         <div className="authbrand">
           <h1>{site?.name ?? "Your retail workspace"}</h1>
           <p>Manage sales, stock and customers in one place.</p>
         </div>
         <section className="panel">
-          <img
-            className="app-logo"
-            src="/stitchbill-logo.png"
-            alt="StitchBill"
-          />
-          {site?.logo && (
+          {site ? (
+            <ShopBrand
+              name={site.name}
+              src={site.logo ? apiRoot + "site-logo" : undefined}
+            />
+          ) : (
             <img
-              alt={site.name}
-              src={apiRoot + "site-logo"}
-              className="client-mark"
+              className="app-logo"
+              src="/stitchbill-logo.png"
+              alt="StitchBill"
             />
           )}
           {site?.pending && !register ? (
@@ -392,6 +394,7 @@ function App({ site, invite = "" }: { site?: Row; invite?: string }) {
           )}
           <p>{problem}</p>
         </section>
+        {site && <PlatformSignature />}
       </div>
     );
   const owner = s.user.role === "owner",
@@ -469,10 +472,13 @@ function App({ site, invite = "" }: { site?: Row; invite?: string }) {
     >
       <aside>
         <div className="brand">
-          <img
-            className="app-logo"
-            src="/stitchbill-logo.png"
-            alt="StitchBill"
+          <ShopBrand
+            name={s.shop.name}
+            src={
+              s.shop.logo
+                ? apiRoot + "file/" + encodeURIComponent(s.shop.logo)
+                : undefined
+            }
           />
         </div>
         <nav aria-label="Main menu">
@@ -524,6 +530,7 @@ function App({ site, invite = "" }: { site?: Row; invite?: string }) {
             <LogOut />
           </button>
         </div>
+        <PlatformSignature />
       </aside>
       <main>
         <header>

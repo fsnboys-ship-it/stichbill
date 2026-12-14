@@ -55,9 +55,6 @@
   justify-content: center;
   flex: none;
 }
-.brand .app-logo {
-  width: 164px;
-}
 .layout nav {
   gap: 6px;
 }
@@ -338,12 +335,6 @@
   .layout.compact aside {
     padding-inline: 10px;
   }
-  .layout.compact .brand .app-logo {
-    width: 38px;
-    height: 54px;
-    object-fit: cover;
-    object-position: 12% center;
-  }
   .layout.compact nav button {
     justify-content: center;
   }
@@ -379,12 +370,6 @@
   }
   .layout aside {
     padding-inline: 10px;
-  }
-  .layout .brand .app-logo {
-    width: 38px;
-    height: 54px;
-    object-fit: cover;
-    object-position: 12% center;
   }
   .layout nav button {
     justify-content: center;
@@ -444,9 +429,6 @@
   .layout .brand {
     height: 52px;
     justify-content: start;
-  }
-  .layout .brand .app-logo {
-    width: 134px;
   }
   .layout .account {
     padding: 0;

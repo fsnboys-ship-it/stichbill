@@ -1,0 +1,163 @@
+.shop-logo {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: 100%;
+  border-radius: 12px;
+  object-fit: contain;
+}
+.shop-wordmark {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-transform: capitalize;
+  color: #112d4d;
+  font-size: 1.18rem;
+  letter-spacing: -0.03em;
+  line-height: 1.18;
+}
+.shop-wordmark span {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.5em;
+  height: 2.5em;
+  border-radius: 30%;
+  background: linear-gradient(135deg, #1454b8, #007a70);
+  color: white;
+  font-weight: 750;
+}
+.shop-wordmark strong {
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.platform-signature {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  color: #63738b;
+  font-size: 0.72rem;
+  flex: none;
+}
+.platform-signature img {
+  width: 102px;
+  height: auto;
+}
+.client-login {
+  grid-template-rows: 1fr auto;
+}
+.client-login .authbrand {
+  grid-row: 1 / -1;
+}
+.client-login .platform-signature {
+  justify-self: end;
+}
+.client-login .shop-logo {
+  max-width: min(100%, 284px);
+  border-radius: 18px;
+  height: clamp(120px, 20vh, 170px);
+  object-position: left;
+}
+.client-login :is(.shop-logo, .shop-wordmark) {
+  margin-bottom: 24px;
+}
+.client-login .shop-wordmark {
+  font-size: 1.5rem;
+}
+.client-login h1 {
+  text-transform: capitalize;
+}
+.layout .brand {
+  height: clamp(98px, 15dvh, 144px);
+  padding-top: 12px;
+}
+@media screen {
+  /* Keep the watermark out of receipts and leave every control clickable. */
+  .layout main::after {
+    content: "";
+    position: fixed;
+    inset: 0 0 0 226px;
+    pointer-events: none;
+    background: url("/stitchbill-logo.png") center / min(44%, 520px) auto
+      no-repeat;
+    mix-blend-mode: multiply;
+    opacity: 0.045;
+    z-index: 1;
+  }
+}
+@media (min-width: 851px) and (max-width: 1159px) {
+  .layout main::after {
+    left: 76px;
+  }
+}
+@media (min-width: 851px) {
+  .counter main::after {
+    background-position: center 69%;
+  }
+  .layout.compact main::after {
+    left: 76px;
+  }
+  .layout aside {
+    container-type: inline-size;
+  }
+  @container (max-width: 100px) {
+    .layout .brand {
+      height: 68px;
+    }
+    .shop-wordmark strong,
+    .platform-signature span {
+      display: none;
+    }
+    .platform-signature img {
+      width: 100%;
+    }
+  }
+}
+@media (max-width: 850px) {
+  .client-login {
+    display: flex;
+    flex-direction: column;
+  }
+  .client-login .platform-signature {
+    align-self: flex-end;
+    margin: 12px;
+  }
+  .layout aside {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    column-gap: 8px;
+  }
+  .layout .brand {
+    height: 62px;
+    padding: 4px 0;
+    min-width: 0;
+  }
+  .brand .shop-logo {
+    object-position: left;
+    max-width: min(100%, 180px);
+    border-radius: 8px;
+  }
+  .brand .shop-wordmark {
+    font-size: 1rem;
+    gap: 6px;
+  }
+  aside .platform-signature span {
+    display: none;
+  }
+  aside .platform-signature img {
+    width: clamp(64px, 20vw, 92px);
+  }
+  .layout main::after {
+    left: 0;
+    background-size: 63% auto;
+  }
+}
+@media print {
+  .platform-signature {
+    display: none;
+  }
+}

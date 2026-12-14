@@ -173,11 +173,6 @@ aside {
   flex-direction: column;
   gap: 24px;
 }
-aside .app-logo {
-  width: 182px;
-  margin: 0 auto;
-  flex: none;
-}
 aside nav {
   display: grid;
   gap: 5px;
@@ -661,10 +656,6 @@ td[colspan] {
     padding: 8px var(--space) 10px;
     border-right: none;
     border-bottom: 1px solid var(--line);
-  }
-  aside .app-logo {
-    width: 140px;
-    margin: 0;
   }
   aside nav {
     grid-column: 1/-1;

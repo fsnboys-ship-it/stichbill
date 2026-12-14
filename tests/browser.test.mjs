@@ -1106,3 +1106,82 @@ test("textile billing limits item entry to inventory and saves a discounted part
     await browser.close();
   }
 });
+
+test("client branding on login, billing, compact navigation and print", async () => {
+  if (!["localhost", "127.0.0.1"].includes(new URL(base).hostname))
+    throw Error("Local testing only");
+  const browser = await chromium.launch({
+    executablePath:
+      process.env.CHROMIUM_PATH ??
+      (existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined),
+    args: ["--no-sandbox"],
+  });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 1366, height: 768 },
+    });
+    const api = async (path, data) => {
+      const res = await page.request.fetch(base + "/api/" + path, {
+        method: data ? "POST" : "GET",
+        data,
+      });
+      assert.ok(res.ok(), await res.text());
+      return res.json();
+    };
+    await api("register", {
+      name: "Example Owner",
+      business: "Example Retail",
+      shop: "Example Shop",
+      branch: "Main",
+      email: crypto.randomUUID() + "@example.test",
+      password: crypto.randomUUID(),
+    });
+    const { tenant, shop } = await api("state");
+    await page.goto(base);
+    await expect(page.locator(".brand .shop-wordmark")).toHaveAccessibleName(
+      "Example Shop",
+    );
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByLabel("Shop logo").setInputFiles("public/icon-192.png");
+    await page.getByRole("button", { name: "Save shop" }).click();
+    const logo = page.locator(".brand .shop-logo");
+    await expect(logo).toHaveAccessibleName(shop.name);
+    await expect(logo).toHaveJSProperty("naturalWidth", 192);
+    await page.getByRole("button", { name: "Billing", exact: true }).click();
+    await page.getByLabel("Customer name").click();
+    await expect(page.getByLabel("Customer name")).toBeFocused();
+    const watermark = () =>
+      page.locator(".layout main").evaluate((el) => {
+        const css = getComputedStyle(el, "::after");
+        return [css.backgroundImage, css.pointerEvents];
+      });
+    assert.deepEqual(await watermark(), [
+      'url("' + base + '/stitchbill-logo.png")',
+      "none",
+    ]);
+    for (const width of [1366, 1024, 390, 320]) {
+      await page.setViewportSize({ width, height: 768 });
+      await expect(logo).toBeInViewport();
+      await expect(page.locator(".platform-signature img")).toBeInViewport();
+      assert.equal(await page.evaluate(() => document.body.scrollWidth), width);
+    }
+    await page.emulateMedia({ media: "print" });
+    assert.equal((await watermark())[0], "none");
+    await expect(page.locator(".platform-signature")).toBeHidden();
+
+    const login = await browser.newPage({ serviceWorkers: "block" });
+    await login.goto(base + "/shop/" + tenant.slug);
+    await expect(login.locator(".client-login .shop-logo")).toHaveJSProperty(
+      "naturalWidth",
+      192,
+    );
+    await expect(login.locator(".platform-signature img")).toBeVisible();
+    await login.route("**/site-logo", (route) => route.abort());
+    await login.reload();
+    await expect(login.locator(".shop-wordmark")).toHaveAccessibleName(
+      tenant.name,
+    );
+  } finally {
+    await browser.close();
+  }
+});
