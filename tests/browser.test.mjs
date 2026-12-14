@@ -855,7 +855,7 @@ test("desktop billing reuses a phone match, holds safely, then reopens a stocked
     await expect(line.locator(".item-name input")).toHaveValue("Checked shirt");
     await expect(line.locator(".line-amount")).toHaveText("₹399.00");
     await page.keyboard.press("F4");
-    await expect(page.getByLabel("Cash received ₹")).toBeFocused();
+    await expect(page.getByLabel("Amount received ₹")).toBeFocused();
     await page.keyboard.press("F2");
     await expect(search).toBeFocused();
     await click("UPI");
@@ -870,6 +870,9 @@ test("desktop billing reuses a phone match, holds safely, then reopens a stocked
     await page.getByLabel("Quantity DEMO-CHECK-M").press("Enter");
     await expect(search).toBeFocused();
     await expect(page.getByText(/^Invoice SB-/)).toHaveCount(0);
+    const received = page.getByLabel("Amount received ₹");
+    await expect(received).toHaveValue("399.00");
+    await received.fill("300.50");
     page.once("dialog", (d) => d.accept("Checked shirt hold"));
     await click("Hold bill");
     await expect(line).toHaveCount(0);
@@ -885,10 +888,36 @@ test("desktop billing reuses a phone match, holds safely, then reopens a stocked
     await expect(
       page.getByRole("combobox", { name: "Salesperson", exact: true }),
     ).toHaveValue(salesperson.id);
-    await page.getByLabel("Cash received ₹").fill("300");
+    await expect(received).toHaveValue("300.50");
+    await expect(page.locator(".balance-notice")).toContainText("₹98.50");
     await click("Complete sale");
-    await expect(page.getByText(/Cash received is less/)).toBeVisible();
-    await page.getByLabel("Cash received ₹").fill("500");
+    const confirmation = page.getByRole("dialog", { name: "Partial payment" });
+    await expect(confirmation).toContainText("Test Returning");
+    await expect(confirmation).toContainText("₹98.50");
+    await click("Edit amount");
+    await expect(confirmation).not.toBeVisible();
+    await expect(received).toBeFocused();
+    await expect(received).toHaveValue("300.50");
+    assert.equal(
+      (await api("state")).docs.filter((d) => d.kind === "sale").length,
+      0,
+    );
+    for (const invalid of ["", "-1", "10.123", "0"]) {
+      await received.fill(invalid);
+      await expect(
+        page.getByRole("button", { name: "Complete sale" }),
+      ).toBeDisabled();
+    }
+    await received.fill("399");
+    await expect(page.locator(".balance-notice")).toHaveCount(0);
+    await received.fill("500");
+    await click("Card");
+    await expect(page.getByText(/Amount received exceeds/)).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Complete sale" }),
+    ).toBeDisabled();
+    await click("Cash");
+    await expect(received).toHaveValue("500");
     await expect(page.getByText(/Change due/)).toContainText("₹101.00");
     await click("Complete sale");
     const receipt = page.getByText(/^Invoice SB-/);
@@ -1062,21 +1091,39 @@ test("textile billing limits item entry to inventory and saves a discounted part
     await expect(dlg.getByText("New product")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await page.getByLabel("Discount ₹", { exact: true }).fill("10");
-    await page.getByLabel("Partial payment").check();
-    await page.getByLabel("Paid now ₹").fill("250");
+    const received = page.getByLabel("Amount received ₹");
+    await expect(received).toHaveValue("600.00");
+    await expect(
+      page.getByRole("checkbox", { name: "Partial payment" }),
+    ).toHaveCount(0);
+    await received.fill("250");
     await click("UPI");
     await expect(page.locator(".checkout-footer .total")).toContainText(
       "₹600.00",
     );
-    await expect(page.getByText(/Balance due/)).toContainText("₹350.00");
+    await expect(received).toHaveValue("250");
+    await expect(page.locator(".balance-notice")).toContainText("₹350.00");
     await click("Complete sale");
     await expect(
       page.getByText(/Enter a customer name for partial/),
     ).toBeVisible();
+    await click("Enter customer name");
+    await expect(page.getByLabel("Customer name")).toBeFocused();
     await page.getByLabel("Customer name").pressSequentially("new buyer");
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.getByLabel("Customer name")).toHaveValue("New Buyer");
     await click("Complete sale");
+    const confirmation = page.getByRole("dialog", { name: "Partial payment" });
+    for (const text of ["New Buyer", "₹600.00", "₹250.00", "₹350.00"]) {
+      await expect(confirmation).toContainText(text);
+    }
+    await page.keyboard.press("Escape");
+    await expect(confirmation).not.toBeVisible();
+    assert.ok(
+      !(await api("state")).contacts.some((c) => c.name === "New Buyer"),
+    );
+    await click("Complete sale");
+    await click("Confirm partial payment");
     await expect(page.getByText(/^Invoice SB-/)).toBeVisible();
     const result = await api("state");
     const buyers = result.contacts.filter((c) => c.name === "New Buyer");

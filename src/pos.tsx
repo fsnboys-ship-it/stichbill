@@ -1,6 +1,7 @@
 import { apiRoot } from "./lib";
 import {
   Ticket,
+  AlertCircle,
   ArrowRight,
   Pause,
   Banknote,
@@ -112,11 +113,10 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     [held, setHeld] = useState<Row[]>([]),
     [picker, setPicker] = useState<"browse" | { grid: string } | null>(null),
     [buyer, setBuyer] = useState<Buyer>(emptyBuyer),
-    [partial, setPartial] = useState(false),
-    [paidNow, setPaidNow] = useState(""),
+    [amountReceived, setAmountReceived] = useState<string | null>(null),
     nameRef = useRef<HTMLInputElement>(null),
-    partialRef = useRef<HTMLInputElement>(null),
-    [cashReceived, setCashReceived] = useState(""),
+    receivedField = useRef<HTMLInputElement>(null),
+    partialDialog = useRef<HTMLDialogElement>(null),
     [offerCode, setOfferCode] = useState(""),
     [desktop, setDesktop] = useState(
       () => matchMedia("(min-width: 851px)").matches,
@@ -133,7 +133,6 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     [receipt, setReceipt] = useState<Row | null>(null),
     [msg, tell] = useState(""),
     nextItem = useRef<HTMLInputElement>(null),
-    cashField = useRef<HTMLInputElement>(null),
     methodField = useRef<HTMLSelectElement>(null),
     billList = useRef<HTMLDivElement>(null),
     ref = useRef(false),
@@ -151,12 +150,9 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
   }, [receipt]);
 
   function focusPayment() {
-    if (partialRef.current) {
-      partialRef.current.focus();
-      partialRef.current.select();
-    } else if (cashField.current) {
-      cashField.current.focus();
-      cashField.current.select();
+    if (receivedField.current) {
+      receivedField.current.focus();
+      receivedField.current.select();
     } else {
       methodField.current?.focus();
     }
@@ -166,6 +162,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     if (document.activeElement === document.body && !receipt)
       nameRef.current?.focus();
     function shortcut(event: KeyboardEvent) {
+      if (partialDialog.current?.open) return;
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
         return;
       if (event.key === "F2") {
@@ -234,13 +231,19 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
             }
           : emptyBuyer),
     );
-    setPartial(d.partial ?? false);
-    setPaidNow(d.paidNow ?? "");
+    // Read drafts and held bills from before the single received field.
+    setAmountReceived(
+      d.amountReceived ??
+        (d.partial
+          ? (d.paidNow ?? "")
+          : d.method === "cash" && d.cashReceived
+            ? d.cashReceived
+            : null),
+    );
   }
   function resetBuyer() {
     setBuyer(emptyBuyer);
-    setPartial(false);
-    setPaidNow("");
+    setAmountReceived(null);
   }
   useEffect(() => {
     let live = true;
@@ -259,7 +262,6 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
         pay(d.method);
         split(d.part);
         setTenders(d.tenders ?? {});
-        setCashReceived(d.cashReceived ?? "");
         setOfferCode(d.offerCode ?? "");
         other(d.second);
       }
@@ -276,12 +278,10 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
       void store(key + "/draft", {
         cart,
         tenders,
-        cashReceived,
+        amountReceived,
         offerCode,
         party,
         buyer,
-        partial,
-        paidNow,
         seller,
         discount,
         inter,
@@ -294,12 +294,10 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     key,
     cart,
     tenders,
-    cashReceived,
+    amountReceived,
     offerCode,
     party,
     buyer,
-    partial,
-    paidNow,
     seller,
     discount,
     inter,
@@ -406,19 +404,16 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
         problemLine.stock +
         " in stock. Reduce the quantity."
       : "This item is unavailable. Remove it from the bill.";
-  const partialAllowed = ["cash", "UPI", "card", "bank"].includes(method);
-  const payingPart = partialAllowed && partial;
-  const portion = Math.round(Number(paidNow) * 100);
-  function selectMethod(value: string) {
-    pay(value);
-    if (!["cash", "UPI", "card", "bank"].includes(value)) setPartial(false);
-    setCashReceived("");
-  }
-  const inputCash =
-    cashReceived === "" ? total : Math.round(Number(cashReceived) * 100);
+  const direct = ["cash", "UPI", "card", "bank"].includes(method);
   const subtotalDiscount = prices.reduce((sum, line) => sum + line.discount, 0);
-  const paid = payingPart
-    ? portion
+  const entered =
+    amountReceived === null
+      ? total
+      : /^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(amountReceived.trim())
+        ? Math.round(Number(amountReceived) * 100)
+        : NaN;
+  const received = direct
+    ? entered
     : method === "credit"
       ? 0
       : method === "mixed"
@@ -426,36 +421,30 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
         : method === "split" && second === "credit"
           ? part
           : total;
-  const received = method === "cash" && !payingPart ? inputCash : paid;
-  async function checkout() {
+  const invalidAmount = !Number.isSafeInteger(received) || received < 0;
+  const paymentError = invalidAmount
+    ? "Enter a valid amount with up to two decimal places."
+    : total > 0 && !received && direct
+      ? "Enter a payment or choose Credit for an unpaid bill."
+      : received > total && method !== "cash"
+        ? "Amount received exceeds the total."
+        : "";
+  const balance = !error && !paymentError ? Math.max(0, total - received) : 0;
+  const partial = balance > 0 && received > 0;
+  const change =
+    method === "cash" && !paymentError && !error
+      ? Math.max(0, received - total)
+      : 0;
+
+  async function checkout(confirmed = false) {
     if (warning) throw Error(warning);
-    if (payingPart && !hasBuyer)
-      throw Error("Enter a customer name for partial payment.");
-    if (
-      payingPart &&
-      (!Number.isSafeInteger(portion) || portion <= 0 || portion >= total)
-    )
-      throw Error(
-        "Enter a partial payment greater than zero and below the total.",
-      );
     if (!cart.length || error)
       throw Error("Add an item and check the quantity and rate");
-    if (
-      !payingPart &&
-      method === "cash" &&
-      (!Number.isSafeInteger(inputCash) || inputCash < total)
-    )
-      throw Error(
-        "Cash received is less than the total. Check payment or choose another payment method.",
-      );
-    if (
-      (method === "credit" ||
-        (method === "split" && second === "credit" && total > part)) &&
-      !hasBuyer
-    )
-      throw Error("Choose a customer for credit");
+    if (paymentError) throw Error(paymentError);
     if (method === "split" && (part <= 0 || part >= total))
       throw Error("Enter the cash portion of the split");
+    if (balance && !partial && !hasBuyer)
+      throw Error("Choose a customer for credit");
     const walletAmount =
       method === "store credit"
         ? total
@@ -480,25 +469,22 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
               ]
             : method === "credit" || !total
               ? []
-              : [{ method, amount: payingPart ? portion : total }];
+              : [{ method, amount: Math.min(received, total) }];
     if (
       !total &&
       s.user.role !== "cashier" &&
       !confirm("Authorise this zero-value sale?")
     )
       return;
-    if (
-      method === "mixed" &&
-      (payments.reduce((n, p) => n + p.amount, walletAmount) > total ||
-        (!hasBuyer &&
-          payments.reduce((n, p) => n + p.amount, walletAmount) !== total))
-    )
-      throw Error("Check payment total and customer for unpaid balance");
     const code = normalizeOfferCode(offerCode);
     if (code && !offerCodePattern.test(code))
       throw Error(
         "Use 1–24 letters, digits, hyphens or underscores for the offer code.",
       );
+    if (partial && (!confirmed || !hasBuyer)) {
+      partialDialog.current?.showModal();
+      return;
+    }
     let customerId = party;
     if (isNew) {
       if (!navigator.onLine)
@@ -542,7 +528,6 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
     resetBuyer();
     split(0);
     setTenders({});
-    setCashReceived("");
     setOfferCode("");
 
     setReceipt(null);
@@ -589,8 +574,6 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                           cart,
                           party,
                           buyer,
-                          partial,
-                          paidNow,
                           discount,
                           method,
                           part,
@@ -598,7 +581,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                           inter,
                           seller,
                           tenders,
-                          cashReceived,
+                          amountReceived,
                           offerCode,
                         },
                       ]),
@@ -610,7 +593,6 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                     disc(0);
                     split(0);
                     setTenders({});
-                    setCashReceived("");
                     setOfferCode("");
 
                     pay("cash");
@@ -634,7 +616,6 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                       interstate(h.inter);
                       chooseSeller(h.seller);
                       setTenders(h.tenders ?? {});
-                      setCashReceived(h.cashReceived ?? "");
                       setOfferCode(h.offerCode ?? "");
                       setHeld(
                         await queueUpdate(key + "/held", (list) =>
@@ -798,37 +779,42 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                     }
                   />
                 </label>
-                <label className="part-toggle">
-                  <input
-                    type="checkbox"
-                    checked={payingPart}
-                    onChange={(e) => {
-                      if (!partialAllowed) selectMethod("cash");
-                      setPartial(e.target.checked);
-                      setPaidNow("");
-                      setCashReceived("");
-                      if (e.target.checked)
-                        requestAnimationFrame(() =>
-                          partialRef.current?.focus(),
-                        );
-                    }}
-                  />{" "}
-                  Partial payment
-                </label>
-                {payingPart && (
-                  <label>
-                    Paid now ₹
+                {direct ? (
+                  <label className="received-entry">
+                    Amount received ₹
                     <input
-                      type="number"
-                      min=".01"
-                      step=".01"
-                      placeholder="0.00"
-                      ref={partialRef}
-                      value={paidNow}
-                      onChange={(e) => setPaidNow(e.target.value)}
+                      type="text"
+                      inputMode="decimal"
+                      aria-label="Amount received ₹"
+                      ref={receivedField}
+                      autoComplete="off"
+                      value={amountReceived ?? (total / 100).toFixed(2)}
+                      onFocus={(e) => e.currentTarget.select()}
+                      onChange={(e) => setAmountReceived(e.target.value)}
+                      aria-invalid={!!paymentError}
                     />
                   </label>
+                ) : (
+                  <div className="gross-amount">
+                    Amount received <strong>{money(received)}</strong>
+                  </div>
                 )}
+                <div className="payment-feedback" aria-live="polite">
+                  {paymentError ? (
+                    <p role="alert">{paymentError}</p>
+                  ) : balance > 0 ? (
+                    <div className="balance-notice">
+                      <span>{partial ? "Partial payment" : "On credit"}</span>
+                      <p>
+                        Balance due <strong>{money(balance)}</strong>
+                      </p>
+                    </div>
+                  ) : change > 0 ? (
+                    <p className="change-notice">
+                      Change due <strong>{money(change)}</strong>
+                    </p>
+                  ) : null}
+                </div>
               </div>
               <div className="payment-medium">
                 <span>Payment medium</span>
@@ -839,7 +825,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                       <button
                         key={value}
                         aria-pressed={method === value}
-                        onClick={() => selectMethod(value)}
+                        onClick={() => pay(value)}
                       >
                         <Icon />
                         {value === "UPI"
@@ -862,7 +848,7 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                     aria-label="Payment method"
                     ref={methodField}
                     value={method}
-                    onChange={(e) => selectMethod(e.target.value)}
+                    onChange={(e) => pay(e.target.value)}
                   >
                     {[
                       "cash",
@@ -873,17 +859,11 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                       "store credit",
                       "split",
                       "mixed",
-                    ]
-                      .filter(
-                        (x) =>
-                          !payingPart ||
-                          ["cash", "UPI", "card", "bank"].includes(x),
-                      )
-                      .map((x) => (
-                        <option value={x} key={x}>
-                          {x === "store credit" ? "Store credit" : x}
-                        </option>
-                      ))}
+                    ].map((x) => (
+                      <option value={x} key={x}>
+                        {x === "store credit" ? "Store credit" : x}
+                      </option>
+                    ))}
                   </select>
                   {["cash", "UPI", "card"].includes(method) && (
                     <b aria-hidden="true">More</b>
@@ -912,12 +892,6 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                       />
                     </label>
                   ))}
-                  <p>
-                    Unpaid balance{" "}
-                    {money(
-                      total - Object.values(tenders).reduce((a, b) => a + b, 0),
-                    )}
-                  </p>
                 </>
               )}
               {method === "split" && (
@@ -963,35 +937,6 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                     </strong>
                   </p>
                 )}
-                {!payingPart && method === "cash" && (
-                  <label>
-                    Cash received ₹
-                    <input
-                      ref={cashField}
-                      type="number"
-                      min="0"
-                      step=".01"
-                      placeholder={(total / 100).toFixed(2)}
-                      value={cashReceived}
-                      onChange={(ev) => setCashReceived(ev.target.value)}
-                    />
-                  </label>
-                )}
-                {!payingPart && method === "cash" && cashReceived !== "" && (
-                  <p>
-                    Change due{" "}
-                    <strong>{money(Math.max(0, received - total))}</strong>
-                  </p>
-                )}
-                {payingPart && portion >= total && total > 0 && (
-                  <p role="alert">Paid now must be less than the total.</p>
-                )}
-                {received < total && (
-                  <p>
-                    Balance due{" "}
-                    <strong>{money(Math.max(0, total - received))}</strong>
-                  </p>
-                )}
               </div>
             </div>
             <div className="checkout-footer">
@@ -999,8 +944,8 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
                 Total <strong>{money(total)}</strong>
               </div>
               <button
-                disabled={!ready || task.busy || !cart.length}
-                onClick={() => task.run(checkout)}
+                disabled={!ready || task.busy || !cart.length || !!paymentError}
+                onClick={() => task.run(() => checkout())}
               >
                 Complete sale <ArrowRight />
               </button>
@@ -1009,6 +954,61 @@ export function POS({ s, reload }: { s: State; reload: () => Promise<void> }) {
           </Panel>
         </div>
       </div>
+      <dialog
+        ref={partialDialog}
+        className="partial-dialog"
+        aria-labelledby="partial-title"
+        aria-describedby="partial-message"
+        onCancel={() => requestAnimationFrame(focusPayment)}
+      >
+        <h2 id="partial-title">
+          <AlertCircle /> Partial payment
+        </h2>
+        <p id="partial-message">
+          {hasBuyer ? (
+            <>
+              Record the remaining balance against{" "}
+              <strong>{customer?.name ?? buyer.name}</strong>?
+            </>
+          ) : (
+            "Enter a customer name for partial payment so the balance can be saved."
+          )}
+        </p>
+        <dl>
+          <div>
+            <dt>Bill total</dt>
+            <dd>{money(total)}</dd>
+          </div>
+          <div>
+            <dt>Amount received</dt>
+            <dd>{money(received)}</dd>
+          </div>
+          <div>
+            <dt>Balance due</dt>
+            <dd>{money(balance)}</dd>
+          </div>
+        </dl>
+        <div className="partial-actions">
+          <button
+            onClick={() => {
+              partialDialog.current?.close();
+              focusPayment();
+            }}
+          >
+            Edit amount
+          </button>
+          <button
+            disabled={task.busy}
+            onClick={() => {
+              partialDialog.current?.close();
+              if (!hasBuyer) nameRef.current?.focus();
+              else void task.run(() => checkout(true));
+            }}
+          >
+            {hasBuyer ? "Confirm partial payment" : "Enter customer name"}
+          </button>
+        </div>
+      </dialog>
       {picker && typeof picker === "object" ? (
         <SizeGrid
           variants={variants}
