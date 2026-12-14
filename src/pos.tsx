@@ -1,4 +1,5 @@
 import { apiRoot } from "./lib";
+import { shareInvoice } from "./whatsapp";
 import {
   Ticket,
   AlertCircle,
@@ -39,8 +40,7 @@ import {
 import { Panel } from "./ui";
 type Cart = CartLine[];
 export function Receipt({ doc }: { doc: Row }) {
-  const [share, set] = useState(""),
-    t = useTask();
+  const t = useTask();
   return (
     <div className="receipt">
       <strong>Invoice {doc.number}</strong>
@@ -58,51 +58,13 @@ export function Receipt({ doc }: { doc: Row }) {
             {x === "PDF" ? "Download PDF" : "Print " + x}
           </a>
         ))}
-        {typeof navigator.canShare === "function" && (
-          <button
-            onClick={() =>
-              t.run(async () => {
-                const response = await fetch(
-                  apiRoot + "invoice/" + doc.id + "?format=pdf",
-                );
-                if (!response.ok) throw Error("Could not load the invoice PDF");
-                const file = new File(
-                  [await response.blob()],
-                  doc.number + ".pdf",
-                  { type: "application/pdf" },
-                );
-                if (!navigator.canShare({ files: [file] }))
-                  throw Error("Use Download PDF to attach the invoice.");
-                try {
-                  await navigator.share({
-                    files: [file],
-                    title: "Invoice " + doc.number,
-                  });
-                } catch (e) {
-                  if (!(e instanceof DOMException && e.name === "AbortError"))
-                    throw e;
-                }
-              })
-            }
-          >
-            Share PDF
-          </button>
-        )}
-        {share ? (
-          <a target="_blank" rel="noreferrer" href={share}>
-            Open WhatsApp
-          </a>
-        ) : (
-          <button
-            onClick={() =>
-              t.run(async () =>
-                set((await api("invoice/" + doc.id + "/share", {})).whatsapp),
-              )
-            }
-          >
-            Share invoice
-          </button>
-        )}
+        <button
+          disabled={t.busy}
+          title="Share on WhatsApp"
+          onClick={() => t.run(() => shareInvoice(doc.id))}
+        >
+          {t.busy ? "Preparing…" : "Share"}
+        </button>
       </div>
       {t.error}
     </div>

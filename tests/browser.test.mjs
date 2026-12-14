@@ -254,10 +254,24 @@ test("browser onboarding, offline queue, reconnect, PDF, thermal print and manua
     const download = page.waitForEvent("download");
     await page.getByRole("link", { name: "Download PDF" }).click();
     assert.match((await download).suggestedFilename(), /\.pdf$/);
-    await page.getByRole("button", { name: "Share invoice" }).click();
-    await expect(
-      page.getByRole("link", { name: "Open WhatsApp" }),
-    ).toHaveAttribute("href", /^https:\/\/wa.me\//);
+    // Intercept before network access. Never send a test invoice to WhatsApp.
+    await ctx.route("https://web.whatsapp.com/**", (route) =>
+      route.fulfill({ contentType: "text/html", body: "WhatsApp test" }),
+    );
+    const share = page.getByRole("button", { name: "Share", exact: true });
+    const opened = ctx.waitForEvent("page");
+    await share.click();
+    const whatsapp = await opened;
+    await whatsapp.waitForURL("https://web.whatsapp.com/send?*");
+    const first = new URL(whatsapp.url());
+    assert.ok(first.searchParams.get("text").includes("/i/"));
+    assert.equal(first.searchParams.has("phone"), false);
+    assert.equal(await whatsapp.evaluate(() => window.opener === null), true);
+    const count = ctx.pages().length;
+    await share.click();
+    await whatsapp.waitForURL((url) => url.href !== first.href && url.origin === first.origin);
+    assert.equal(ctx.pages().length, count);
+    await whatsapp.close();
     await page.setViewportSize({ width: 375, height: 800 });
     assert.ok(
       await page.evaluate(
@@ -953,6 +967,17 @@ test("desktop billing reuses a phone match, holds safely, then reopens a stocked
       .getByRole("button", { name: "Open", exact: true })
       .click();
     await expect(receipt).toHaveText("Invoice " + number);
+    await ctx.route("https://web.whatsapp.com/**", (route) =>
+      route.fulfill({ contentType: "text/html", body: "WhatsApp test" }),
+    );
+    const popup = ctx.waitForEvent("page");
+    await click("Share");
+    const chat = await popup;
+    await chat.waitForURL("https://web.whatsapp.com/send?*");
+    const destination = new URL(chat.url());
+    assert.equal(destination.searchParams.get("phone"), "919876543210");
+    assert.ok(destination.searchParams.get("text").includes(number));
+    await chat.close();
     const a4 = page.getByRole("link", { name: "Print A4", exact: true });
     const print = await ctx.request.get(
       new URL(await a4.getAttribute("href"), base).href,
