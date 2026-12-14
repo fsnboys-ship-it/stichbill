@@ -334,8 +334,7 @@
   margin: 10px 0;
 }
 .buy-summary .buy-tax,
-.buy-summary .buy-payment-fields,
-.buy-summary .buy-pay {
+.buy-summary .buy-payment-fields {
   flex-wrap: nowrap;
 }
 .buy-tax select {
@@ -347,25 +346,31 @@
   gap: 4px;
   width: 95px;
 }
-.buy-summary .buy-pay {
-  background: #edf2fa;
-  border-radius: 10px;
-  padding: 4px;
-  gap: 3px;
+.buy-extra-hint {
+  display: block;
+  margin-top: 5px;
+  font-size: 0.82rem;
 }
-.buy-pay button {
-  background: none;
-  color: #3f536f;
-  flex: auto;
-  font-size: 0.91rem;
-  min-height: 38px;
-  white-space: nowrap;
-  padding: 4px 6px;
+.buy-status {
+  font-size: 0.82rem;
+  border-radius: 7px;
+  padding: 3px 8px;
+  font-weight: 700;
+  background: #edf4ff;
+  color: #144eb3;
 }
-.buy-pay button[aria-pressed="true"] {
-  color: #114fc0;
-  box-shadow: 0 1px 4px #14264423;
-  background: white;
+.buy-status[data-payment="Partial"] {
+  background: #fff2da;
+  color: #904708;
+}
+.buy-summary .buy-payment-fields input[type="text"] {
+  font-weight: 650;
+  font-size: 1.08rem;
+  background: #f7faff;
+  border-color: #b9d1fb;
+}
+.buy-summary .buy-payment-fields input[aria-invalid="true"] {
+  border-color: #c83c49;
 }
 .buy-payment-fields label {
   flex: 1;
@@ -374,6 +379,10 @@
 }
 .buy-summary .buy-due {
   margin: 15px 0;
+  gap: 6px;
+}
+.buy-due b {
+  margin-left: auto;
 }
 .buy-check {
   max-height: 30dvh;
@@ -441,9 +450,6 @@
   .buy-summary .buy-tax select {
     margin-top: 0;
     min-height: 40px;
-  }
-  .buy-summary .buy-pay {
-    margin-top: 5px;
   }
 }
 @media (max-width: 1160px) {

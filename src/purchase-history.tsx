@@ -81,6 +81,12 @@ export function PurchaseHistory({ s }: { s: State }) {
           </p>
           {detail.kind === "receive" && (
             <>
+              {!!detail.data?.additionalCost && (
+                <p>
+                  Extra charges included in line totals ·{" "}
+                  {money(detail.data.additionalCost)}
+                </p>
+              )}
               <p>
                 GST {money(detail.cgst + detail.sgst + detail.igst)} · Paid at
                 receipt {money(detail.total - detail.credit)}{" "}

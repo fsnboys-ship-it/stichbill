@@ -91,7 +91,6 @@ function calculate(
   }
 }
 
-type Payment = "Credit" | "Partial" | "Paid in full";
 type GstMode = "off" | "catalogue" | "added" | "included";
 const methods = {
   cash: "Cash",
@@ -168,8 +167,7 @@ export function PurchaseEntry({
     [revision, setRevision] = useState(1),
     [contact, setContact] = useState(blankSupplier),
     [newId, setNewId] = useState(() => crypto.randomUUID()),
-    [payment, setPayment] = useState<Payment>("Credit"),
-    [partial, setPartial] = useState(""),
+    [amountPaid, setAmountPaid] = useState(""),
     [method, setMethod] = useState<keyof typeof methods>("cash"),
     [gst, setGst] = useState<GstMode>("off"),
     [rate, setRate] = useState("5"),
@@ -241,16 +239,15 @@ export function PurchaseEntry({
       : { rate: customTax ? paise(rate) : 0, inclusive: gst === "included" };
   const bill = calculate(lines, products, tax, interstate, charges);
   const total = bill.total ?? 0;
-  const paid =
-    payment === "Credit"
-      ? 0
-      : payment === "Paid in full"
-        ? total
-        : paise(partial);
-  const paymentError =
-    payment === "Partial" && !(paid > 0 && paid < total)
-      ? "Enter an amount above zero and below the total."
+  // Preserve the actual payment across changes to the invoice or a reopened draft.
+  const paid = paise(amountPaid.trim() || "0");
+  const paymentError = !Number.isFinite(paid)
+    ? "Enter a valid payment with up to two decimal places."
+    : paid > total
+      ? "Amount paid cannot exceed the purchase total."
       : "";
+  const payment =
+    paid === 0 ? "Credit" : paid === total ? "Paid in full" : "Partial";
   const error =
     supplierError ||
     (customTax && !(paise(rate) > 0 && paise(rate) <= 10000)
@@ -273,7 +270,7 @@ export function PurchaseEntry({
     : !!(
         name ||
         gst !== "off" ||
-        payment !== "Credit" ||
+        amountPaid ||
         entries.length ||
         note ||
         reference ||
@@ -348,10 +345,7 @@ export function PurchaseEntry({
     );
     setRate(tax.rate ? String(tax.rate / 100) : "5");
     setMethod(d?.terms?.method ?? "cash");
-    setPartial(d?.terms?.paid ? String(d.terms.paid / 100) : "");
-    setPayment(
-      d?.terms?.paid ? (d.terms.full ? "Paid in full" : "Partial") : "Credit",
-    );
+    setAmountPaid(d?.terms?.paid ? (d.terms.paid / 100).toFixed(2) : "");
     setReference(d?.reference ?? "");
     setInvoiceDate(d?.invoice_date ?? businessDay());
     setExtra(d?.additional_cost ? String(d.additional_cost / 100) : "");
@@ -750,6 +744,9 @@ export function PurchaseEntry({
               onChange={(e) => setExtra(e.target.value)}
             />
           </label>
+          <small className="buy-extra-hint">
+            Added once after GST. Enter only charges billed by the supplier.
+          </small>
           <label>
             Notes
             <input
@@ -763,34 +760,20 @@ export function PurchaseEntry({
           <strong>Total</strong>
           <b>{amount}</b>
         </div>
-        <strong>Payment</strong>
-        <div className="buy-pay">
-          {(["Credit", "Partial", "Paid in full"] as const).map((choice) => (
-            <button
-              key={choice}
-              aria-pressed={payment === choice}
-              onClick={() => setPayment(choice)}
-            >
-              {choice}
-            </button>
-          ))}
-        </div>
-        {payment !== "Credit" && (
-          <div className="buy-payment-fields">
-            {payment === "Partial" && (
-              <label>
-                Amount paid ₹
-                <input
-                  inputMode="decimal"
-                  type="number"
-                  step=".01"
-                  min="0.01"
-                  placeholder="0.00"
-                  value={partial}
-                  onChange={(e) => setPartial(e.target.value)}
-                />
-              </label>
-            )}
+        <div className="buy-payment-fields">
+          <label>
+            Amount paid ₹
+            <input
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+              placeholder="0.00"
+              aria-invalid={!!paymentError}
+              value={amountPaid}
+              onChange={(e) => setAmountPaid(e.target.value)}
+            />
+          </label>
+          {paid > 0 && (
             <label>
               Paid by
               <select
@@ -806,10 +789,15 @@ export function PurchaseEntry({
                 ))}
               </select>
             </label>
-          </div>
-        )}
-        <div className="buy-due">
+          )}
+        </div>
+        <div className="buy-due" aria-live="polite" aria-atomic="true">
           <span>Balance due</span>
+          {total > 0 && !error && (
+            <span className="buy-status" data-payment={payment}>
+              {payment}
+            </span>
+          )}
           <b>{error ? "—" : money(total - paid)}</b>
         </div>
         <p role="alert">{error || task.error}</p>
@@ -921,7 +909,7 @@ export function PurchaseEntry({
           </div>
           <div>
             <span>
-              {reviewDraft ? "Planned payment" : payment}
+              {reviewDraft ? "Planned payment · " + payment : payment}
               {paid ? " · " + methods[method] : ""}
             </span>
             <b>{money(paid)}</b>
